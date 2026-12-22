@@ -9,6 +9,14 @@
     No script here: several dropdowns can share a page.
 --}}
 @php
+    $params = $params ?? [];
+@endphp
+@if(empty($params['key']))
+{{-- No key: views compiled by 1.0.x still call this view for keyless dropdowns. Render the legacy markup,
+     as the directive does now (its keyless path never renders this view: no recursion). --}}
+{!! \Fazzinipierluigi\LaraccoonLayouts\RaccoonLayouts::renderDropdown($params) !!}
+@else
+@php
     $rlMessages = \Fazzinipierluigi\LaraccoonLayouts\RaccoonLayouts::messages(\Fazzinipierluigi\LaraccoonLayouts\RaccoonLayouts::locale());
     $rlText = fn (string $key) => $rlMessages[$key] ?? $key;
     $rlClass = trim('raccoon-layouts__wrapper ' . ($params['class'] ?? ''));
@@ -49,3 +57,4 @@
         </ul>
     </div>
 </div>
+@endif

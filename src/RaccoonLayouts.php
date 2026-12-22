@@ -150,8 +150,8 @@ class RaccoonLayouts
             if (! self::$warnedLegacyOverride) {
                 self::$warnedLegacyOverride = true;
                 Log::warning('[raccoon-layouts] ' . $override . ' is a legacy (1.0.x) copy of the dropdown view, '
-                    . 'without data-rl hooks: keyed dropdowns use the package view. Run '
-                    . '"php artisan vendor:publish --tag=raccoon-layouts-views --force" or delete the file.');
+                    . 'without data-rl hooks: keyed dropdowns use the package view. Back up your customized file, then run '
+                    . '"php artisan vendor:publish --tag=raccoon-layouts-views --force" (or delete the file).');
             }
 
             return view()->file(__DIR__ . '/../resources/views/dropdown.blade.php', ['params' => $params])->render();

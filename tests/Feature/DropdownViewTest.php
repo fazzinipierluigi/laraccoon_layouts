@@ -132,6 +132,39 @@ class DropdownViewTest extends TestCase
         $this->assertStringEndsWith('views/vendor/raccoon-layouts/dropdown.blade.php', str_replace('\\', '/', $paths[$source]));
     }
 
+    /**
+     * Views compiled by 1.0.x call the dropdown view directly, without "key": no recompilation after an upgrade.
+     */
+    public function test_new_view_without_key_renders_the_legacy_markup(): void
+    {
+        $this->actingAs($this->user());
+
+        foreach ([[], ['class' => 'x']] as $params) {
+            $html = view('raccoon-layouts::dropdown', ['params' => $params])->render();
+
+            $this->assertStringContainsString('id="raccoon-layouts-select"', $html);
+            $this->assertStringNotContainsString('data-rl=', $html);
+        }
+        $this->assertStringContainsString('raccoon-layouts__wrapper x', $html);
+        $this->assertStringContainsString('id="raccoon-layouts-select"', view('raccoon-layouts::dropdown')->render());
+    }
+
+    public function test_old_compiled_directive_output_still_renders(): void
+    {
+        $this->actingAs($this->user());
+
+        // Literal 1.0.x compiled output of the dropdown directive, without and with arguments.
+        $html = Blade::render(
+            "<?php echo view('raccoon-layouts::dropdown', ['params' => []])->render(); ?>"
+            . "<?php echo view('raccoon-layouts::dropdown', ['params' => ['class' => 'old']])->render(); ?>",
+            [],
+            true
+        );
+
+        $this->assertSame(2, substr_count($html, 'id="raccoon-layouts-select"'));
+        $this->assertStringContainsString('raccoon-layouts__wrapper old', $html);
+    }
+
     public function test_keyless_uses_a_legacy_app_override(): void
     {
         $this->writeOverride('<div id="raccoon-layouts-select">LEGACY OVERRIDE {{ $params[\'class\'] ?? \'\' }}</div>');
@@ -153,7 +186,8 @@ class DropdownViewTest extends TestCase
         $this->assertStringContainsString('data-rl="item-toggle-public"', $html);
         Log::shouldHaveReceived('warning')
             ->once()
-            ->withArgs(fn ($message) => str_contains($message, 'vendor:publish --tag=raccoon-layouts-views --force'));
+            ->withArgs(fn ($message) => str_contains($message, 'vendor:publish --tag=raccoon-layouts-views --force')
+                && str_contains($message, 'Back up'));
     }
 
     public function test_keyed_uses_a_data_rl_app_override(): void
