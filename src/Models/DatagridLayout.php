@@ -24,6 +24,13 @@ class DatagridLayout extends Model
         'is_default' => 'boolean',
     ];
 
+    protected $appends = ['is_owner'];
+
+    public function getIsOwnerAttribute(): bool
+    {
+        return (int) $this->user_id === (int) auth()->id();
+    }
+
     public function user(): BelongsTo
     {
         return $this->belongsTo(config('raccoon_layouts.user_model'));

@@ -2,15 +2,29 @@
 
 namespace Fazzinipierluigi\LaraccoonLayouts\Http\Controllers;
 
+use Fazzinipierluigi\LaraccoonLayouts\Http\Requests\StoreLayoutRequest;
+use Fazzinipierluigi\LaraccoonLayouts\Http\Requests\UpdateLayoutRequest;
 use Fazzinipierluigi\LaraccoonLayouts\Models\DatagridLayout;
+use Fazzinipierluigi\LaraccoonLayouts\RaccoonLayouts;
+use Fazzinipierluigi\LaraccoonLayouts\Validation\LayoutDataRules;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
+use Illuminate\Support\Facades\Validator;
 
 class DatagridLayoutController extends Controller
 {
     public function index(Request $request, string $page_key): JsonResponse
     {
+        $isV2 = RaccoonLayouts::isV2($request);
+
+        if ($isV2) {
+            Validator::make(
+                ['page_key' => $page_key],
+                ['page_key' => ['regex:' . LayoutDataRules::KEY_REGEX]]
+            )->validate();
+        }
+
         $userId = auth()->id();
 
         $layouts = DatagridLayout::where('page_key', $page_key)
@@ -21,17 +35,19 @@ class DatagridLayoutController extends Controller
             ->orderBy('name')
             ->get(['id', 'user_id', 'name', 'layout_data', 'is_public', 'is_default']);
 
-        return response()->json($layouts);
+        if (! $isV2) {
+            return response()->json($layouts);
+        }
+
+        return response()->json([
+            'data' => $layouts,
+            'meta' => ['can_publish' => true],
+        ]);
     }
 
-    public function store(Request $request): JsonResponse
+    public function store(StoreLayoutRequest $request): JsonResponse
     {
-        $data = $request->validate([
-            'name' => 'required|string|max:255',
-            'page_key' => 'required|string|max:40',
-            'layout_data' => 'required|array',
-            'is_public' => 'boolean',
-        ]);
+        $data = $this->layoutAttributes($request, $request->validated());
 
         $layout = DatagridLayout::create([
             'user_id' => auth()->id(),
@@ -45,19 +61,11 @@ class DatagridLayoutController extends Controller
         return response()->json($layout, 201);
     }
 
-    public function update(Request $request, int $id): JsonResponse
+    public function update(UpdateLayoutRequest $request, int $id): JsonResponse
     {
-        $layout = DatagridLayout::where('id', $id)
-            ->where('user_id', auth()->id())
-            ->firstOrFail();
+        $layout = $request->layout();
 
-        $data = $request->validate([
-            'name' => 'sometimes|string|max:255',
-            'layout_data' => 'sometimes|array',
-            'is_public' => 'sometimes|boolean',
-        ]);
-
-        $layout->update($data);
+        $layout->update($this->layoutAttributes($request, $request->validated()));
 
         return response()->json($layout);
     }
@@ -108,5 +116,18 @@ class DatagridLayoutController extends Controller
         ]);
 
         return response()->json($copy, 201);
+    }
+
+    /**
+     * v2 clients only get the known keys of layout_data stored; legacy ones store it as sent.
+     */
+    private function layoutAttributes(Request $request, array $data): array
+    {
+        if (RaccoonLayouts::isV2($request) && isset($data['layout_data'])) {
+            // Sanitized from the input: validated() omits keys that have no rule of their own.
+            $data['layout_data'] = LayoutDataRules::sanitize($request->input('layout_data'));
+        }
+
+        return $data;
     }
 }
