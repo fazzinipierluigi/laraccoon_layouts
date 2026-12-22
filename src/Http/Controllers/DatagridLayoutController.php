@@ -41,13 +41,17 @@ class DatagridLayoutController extends Controller
 
         return response()->json([
             'data' => $layouts,
-            'meta' => ['can_publish' => true],
+            'meta' => ['can_publish' => RaccoonLayouts::canPublish()],
         ]);
     }
 
     public function store(StoreLayoutRequest $request): JsonResponse
     {
         $data = $this->layoutAttributes($request, $request->validated());
+
+        if (! empty($data['is_public'])) {
+            $this->authorizePublish();
+        }
 
         $layout = DatagridLayout::create([
             'user_id' => auth()->id(),
@@ -65,7 +69,14 @@ class DatagridLayoutController extends Controller
     {
         $layout = $request->layout();
 
-        $layout->update($this->layoutAttributes($request, $request->validated()));
+        $data = $this->layoutAttributes($request, $request->validated());
+
+        // Only the switch to public is gated: already public layouts stay manageable by their owner.
+        if (! empty($data['is_public']) && ! $layout->is_public) {
+            $this->authorizePublish();
+        }
+
+        $layout->update($data);
 
         return response()->json($layout);
     }
@@ -116,6 +127,11 @@ class DatagridLayoutController extends Controller
         ]);
 
         return response()->json($copy, 201);
+    }
+
+    private function authorizePublish(): void
+    {
+        abort_unless(RaccoonLayouts::canPublish(), 403);
     }
 
     /**

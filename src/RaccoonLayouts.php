@@ -4,6 +4,7 @@ namespace Fazzinipierluigi\LaraccoonLayouts;
 
 use Fazzinipierluigi\LaraccoonLayouts\Http\Controllers\DatagridLayoutController;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
 
 class RaccoonLayouts
@@ -56,6 +57,16 @@ class RaccoonLayouts
         }
 
         return $urls;
+    }
+
+    /**
+     * Whether the current user may make a layout public.
+     */
+    public static function canPublish(): bool
+    {
+        $ability = config('raccoon_layouts.publish_gate');
+
+        return $ability === null || Gate::allows($ability);
     }
 
     /**
