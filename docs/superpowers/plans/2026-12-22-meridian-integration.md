@@ -42,15 +42,15 @@
 **Interfaces:**
 - Produces: `Tests\TestCase` (namespace `Fazzinipierluigi\LaraccoonLayouts\Tests`) con: provider registrato, DB sqlite `:memory:`, tabella `users` (migrazioni Laravel di testbench), migrazione pacchetto caricata da `database/migrations`, `config('raccoon_layouts.user_model')` = `Illuminate\Foundation\Auth\User`; helper `protected function user(): Authenticatable` (crea un utente) e `protected function v2(): array` → `['X-Raccoon-Layouts' => '2', 'Accept' => 'application/json']`. CSRF: test usano `withoutMiddleware(VerifyCsrfToken::class)` dove serve, o middleware config `['web','auth']` con `actingAs`.
 
-- [ ] **Step 1:** `composer.json` require-dev: `"orchestra/testbench": "^7.0|^8.0|^9.0|^10.0|^11.0"`, `"phpunit/phpunit": "^9.5|^10.0|^11.0|^12.0"`; autoload-dev `Fazzinipierluigi\\LaraccoonLayouts\\Tests\\` → `tests/`; script `"test": "php -d extension=pdo_sqlite vendor/bin/phpunit"`. `.gitattributes`: `/tests export-ignore`, `/demo export-ignore`, `/docs export-ignore`, `phpunit.xml.dist export-ignore`. Run `composer install`.
-- [ ] **Step 2:** Scrivere `LegacyBehaviourTest` sul codice **attuale** (caratterizzazione, deve passare subito):
+- [x] **Step 1:** `composer.json` require-dev: `"orchestra/testbench": "^7.0|^8.0|^9.0|^10.0|^11.0"`, `"phpunit/phpunit": "^9.5|^10.0|^11.0|^12.0"`; autoload-dev `Fazzinipierluigi\\LaraccoonLayouts\\Tests\\` → `tests/`; script `"test": "php -d extension=pdo_sqlite vendor/bin/phpunit"`. `.gitattributes`: `/tests export-ignore`, `/demo export-ignore`, `/docs export-ignore`, `phpunit.xml.dist export-ignore`. Run `composer install`.
+- [x] **Step 2:** Scrivere `LegacyBehaviourTest` sul codice **attuale** (caratterizzazione, deve passare subito):
   - `test_index_returns_own_and_public_layouts_as_bare_array` — 1 proprio, 1 pubblico altrui, 1 privato altrui → GET `/raccoon-layouts/page/{key}` → 200, JSON è lista di 2 elementi con chiavi `id,user_id,name,layout_data,is_public,is_default`.
   - `test_store_accepts_any_array_and_duplicate_names` — POST `/raccoon-layouts/store` due volte con stesso nome, `layout_data` `{"foo":1}`, `page_key` `"a b/c"` → 201 entrambe, `layout_data` salvato `{"foo":1}`.
   - `test_only_owner_can_update_delete_set_default` — altro utente su layout pubblico → 404 su PUT, DELETE, POST default.
   - `test_copy_uses_italian_prefix` — POST `/{id}/copy` → 201, `name === 'Copia di X'`, `is_public === false`.
   - `test_set_default_unsets_others` — due layout, default sul secondo → solo il secondo `is_default`.
-- [ ] **Step 3:** `composer test` → PASS (5 test).
-- [ ] **Step 4:** Commit `test: infrastruttura testbench e test di caratterizzazione 1.0.x`.
+- [x] **Step 3:** `composer test` → PASS (5 test).
+- [x] **Step 4:** Commit `test: infrastruttura testbench e test di caratterizzazione 1.0.x`.
 
 ### Task 2: Classe RaccoonLayouts, rotte e controller rinominato
 
@@ -67,16 +67,16 @@
   - Metodi controller: `index(Request, string $page_key)`, `store`, `update(Request, int $id)`, `destroy(int $id)`, `setDefault(int $id)`, `copy(Request, int $id)` — corpo spostato da `LayoutController` invariato in questo task.
   - Provider: se `config('raccoon_layouts.register_routes')` → `Route::middleware(config middleware)->prefix(config route_prefix)->group(fn () => RaccoonLayouts::routes(['prefix' => '']))`.
 
-- [ ] **Step 1:** Test in `RoutesTest`:
+- [x] **Step 1:** Test in `RoutesTest`:
   - `test_routes_auto_registered_with_names` — `Route::has('raccoon-layouts.index')` true; `route('raccoon-layouts.copy', ['id' => 5], false) === '/raccoon-layouts/5/copy'`; action usa `DatagridLayoutController`.
   - `test_register_routes_false_registers_nothing` — in `defineEnvironment` config `register_routes=false` → `Route::has('raccoon-layouts.index')` false.
   - `test_routes_inside_app_group` — `register_routes=false`, poi `Route::middleware(['web','auth'])->prefix('meridian')->name('meridian.')->group(fn () => RaccoonLayouts::routes())`; config `route_name_prefix='meridian.raccoon-layouts.'`; refresh name lookups → `RaccoonLayouts::endpoints()['index'] === '/meridian/raccoon-layouts/page/__KEY__'`, `['default'] === '/meridian/raccoon-layouts/__ID__/default'`; GET autenticata su `/meridian/raccoon-layouts/page/k` → 200.
   - `test_endpoints_fallback_without_named_routes` — `register_routes=false`, nessuna rotta → `endpoints()['store'] === '/raccoon-layouts/store'`.
   - `test_legacy_layout_controller_class_still_exists` — `is_subclass_of(LayoutController::class, DatagridLayoutController::class)`.
-- [ ] **Step 2:** Run → FAIL (classe `RaccoonLayouts` assente).
-- [ ] **Step 3:** Implementare secondo Interfaces.
-- [ ] **Step 4:** `composer test` → PASS, incluso `LegacyBehaviourTest`.
-- [ ] **Step 5:** Commit `feat: RaccoonLayouts::routes(), register_routes e DatagridLayoutController`.
+- [x] **Step 2:** Run → FAIL (classe `RaccoonLayouts` assente).
+- [x] **Step 3:** Implementare secondo Interfaces.
+- [x] **Step 4:** `composer test` → PASS, incluso `LegacyBehaviourTest`.
+- [x] **Step 5:** Commit `feat: RaccoonLayouts::routes(), register_routes e DatagridLayoutController`.
 
 ### Task 3: Validazione stretta v2, is_owner e payload v2
 
@@ -94,7 +94,7 @@
   - `index` v2: page_key non conforme alla regex → 422; risposta `{"data": [...], "meta": {"can_publish": true}}` (`can_publish` = `true` fisso in questo task, sostituito in Task 4). Legacy: array nudo (ora con `is_owner` in più).
   - store/update v2: salva `LayoutDataRules::sanitize($validated['layout_data'])`.
 
-- [ ] **Step 1:** Test in `V2ValidationTest` (tutti con header `v2()` salvo indicazione):
+- [x] **Step 1:** Test in `V2ValidationTest` (tutti con header `v2()` salvo indicazione):
   - `test_store_rejects_bad_structure` — `layout_data` `{"columns":[{"hidden":true}]}` → 422 con errore su `layout_data.columns.0.id`; `sort` con `dir:"up"` → 422.
   - `test_store_rejects_oversized_layout` — config `max_layout_bytes=100`, colonne che superano 100 byte → 422 errore su `layout_data`.
   - `test_store_discards_unknown_keys` — `{"columns":[{"id":"a","x":1}],"evil":1}` → 201, salvato `{"columns":[{"id":"a"}]}`.
@@ -102,10 +102,10 @@
   - `test_key_regex` — `page_key` `"a b"` → 422; `"clienti.esposizioni"` → 201; GET index v2 su `/page/a%20b` → 422.
   - `test_index_v2_shape` — `{data:[{…,"is_owner":true}], meta:{can_publish:true}}`.
   - `test_legacy_requests_unchanged` — senza header: duplicati e `{"foo":1}` → 201 (riusa i casi di Task 1, che devono continuare a passare).
-- [ ] **Step 2:** Run → FAIL.
-- [ ] **Step 3:** Implementare.
-- [ ] **Step 4:** `composer test` → PASS.
-- [ ] **Step 5:** Commit `feat: validazione stretta per richieste v2 e payload index v2`.
+- [x] **Step 2:** Run → FAIL.
+- [x] **Step 3:** Implementare.
+- [x] **Step 4:** `composer test` → PASS.
+- [x] **Step 5:** Commit `feat: validazione stretta per richieste v2 e payload index v2`.
 
 ### Task 4: Publish gate e setPublic lato server
 
@@ -117,14 +117,14 @@
 - Produces: `RaccoonLayouts::canPublish(): bool` — `config('raccoon_layouts.publish_gate')` null → true; altrimenti `Gate::allows($ability)`. `meta.can_publish` usa questo valore.
 - Regola: 403 solo se `store` con `is_public=true`, o `update` con `is_public=true` su layout attualmente privato, e `canPublish()` è false. Vale per legacy e v2 (con config default nessun effetto).
 
-- [ ] **Step 1:** Test (`Gate::define('publish-layouts', fn ($u) => $u->id === $this->allowedId)`, config `publish_gate='publish-layouts'`):
+- [x] **Step 1:** Test (`Gate::define('publish-layouts', fn ($u) => $u->id === $this->allowedId)`, config `publish_gate='publish-layouts'`):
   - `test_store_public_forbidden_without_permission` → 403; privato → 201.
   - `test_update_private_to_public_forbidden` → 403; con permesso → 200.
   - `test_owner_without_permission_can_manage_already_public_layout` — layout già `is_public=true`: PUT `name` → 200, PUT `layout_data` → 200, PUT `is_public=false` → 200, DELETE → 200.
   - `test_null_gate_allows_everyone` — config null → store pubblico 201.
   - `test_index_meta_can_publish` — senza permesso `meta.can_publish === false`.
-- [ ] **Step 2:** Run → FAIL. **Step 3:** Implementare. **Step 4:** `composer test` → PASS.
-- [ ] **Step 5:** Commit `feat: publish_gate per la pubblicazione dei layout`.
+- [x] **Step 2:** Run → FAIL. **Step 3:** Implementare. **Step 4:** `composer test` → PASS.
+- [x] **Step 5:** Commit `feat: publish_gate per la pubblicazione dei layout`.
 
 ### Task 5: Traduzioni da lang/ e risoluzione della lingua
 
@@ -139,9 +139,9 @@
 - `RaccoonLayouts::messages(?string $locale = null): array` — array del file lang della lingua.
 - `RaccoonLayouts::allMessages(): array` — `['en'=>…,'it'=>…,'es'=>…,'fr'=>…,'de'=>…]` (per l'istanza legacy).
 
-- [ ] **Step 1:** Test: `test_default_locale_is_en` (app locale `it`, config default → `locale() === 'en'`); `test_null_locale_uses_app_locale` (`null` + app `it` → `'it'`, `messages()['save'] === 'Salva'`); `test_unknown_locale_falls_back_to_en` (`null` + app `pt` → `'en'`); `test_all_locales_have_same_keys` (stesse chiavi in tutte e 5).
-- [ ] **Step 2:** FAIL. **Step 3:** Implementare. **Step 4:** PASS.
-- [ ] **Step 5:** Commit `feat: traduzioni da lang/ con lingua configurabile`.
+- [x] **Step 1:** Test: `test_default_locale_is_en` (app locale `it`, config default → `locale() === 'en'`); `test_null_locale_uses_app_locale` (`null` + app `it` → `'it'`, `messages()['save'] === 'Salva'`); `test_unknown_locale_falls_back_to_en` (`null` + app `pt` → `'en'`); `test_all_locales_have_same_keys` (stesse chiavi in tutte e 5).
+- [x] **Step 2:** FAIL. **Step 3:** Implementare. **Step 4:** PASS.
+- [x] **Step 5:** Commit `feat: traduzioni da lang/ con lingua configurabile`.
 
 ### Task 6: Default unico transazionale e copia con nome unico (v2)
 
@@ -154,9 +154,9 @@
 - `setDefault`: `DB::transaction` → `lockForUpdate()` sulle righe (`user_id`, `page_key`) → azzera altri → imposta questo. Risposta invariata.
 - `copy`: legacy → nome `'Copia di ' . $name` invariato; v2 → `uniqueName(auth id, page_key, RaccoonLayouts::messages()['copyPrefix'] . $name)`.
 
-- [ ] **Step 1:** Test: `test_set_default_leaves_single_default` (3 layout, default su ciascuno in sequenza → sempre esattamente 1 `is_default` per utente+chiave; layout di un'altra chiave non toccati); `test_v2_copy_generates_unique_names` (locale `it` via config: due copie di "X" → `"Copia di X"`, `"Copia di X (2)"`); `test_v2_copy_english_default` (config default → `"Copy of X"`); `test_legacy_copy_unchanged` (già in Task 1).
-- [ ] **Step 2:** FAIL. **Step 3:** Implementare. **Step 4:** PASS.
-- [ ] **Step 5:** Commit `feat: default unico transazionale e copia con nome univoco`.
+- [x] **Step 1:** Test: `test_set_default_leaves_single_default` (3 layout, default su ciascuno in sequenza → sempre esattamente 1 `is_default` per utente+chiave; layout di un'altra chiave non toccati); `test_v2_copy_generates_unique_names` (locale `it` via config: due copie di "X" → `"Copia di X"`, `"Copia di X (2)"`); `test_v2_copy_english_default` (config default → `"Copy of X"`); `test_legacy_copy_unchanged` (già in Task 1).
+- [x] **Step 2:** FAIL. **Step 3:** Implementare. **Step 4:** PASS.
+- [x] **Step 5:** Commit `feat: default unico transazionale e copia con nome univoco`.
 
 ### Task 7: Migrazione opzionale indici unici
 
@@ -168,9 +168,9 @@
 - `down()`: rimuove indici e colonna se presenti.
 - Il TestCase **non** carica questa migrazione di default; il test la esegue esplicitamente (`$this->artisan('migrate', ['--path' => …, '--realpath' => true])` o `require` + `->up()`).
 
-- [ ] **Step 1:** Test: `test_migration_dedups_and_adds_indexes` — seed: 3 layout stesso utente/chiave nome "A", uno già "A (2)"; 2 default stessa chiave → dopo `up()`: nomi `A`, `A (2)`, `A (3)`, `A (4)`; 1 solo default (il più recente); insert diretto di un duplicato nome → `QueryException`; insert secondo default → `QueryException`; due righe non default stessa chiave → ok. `test_migration_down` → indici rimossi, insert duplicato ok.
-- [ ] **Step 2:** FAIL. **Step 3:** Implementare. **Step 4:** PASS (sqlite).
-- [ ] **Step 5:** Commit `feat: migrazione opzionale con indici unici per nome e default`.
+- [x] **Step 1:** Test: `test_migration_dedups_and_adds_indexes` — seed: 3 layout stesso utente/chiave nome "A", uno già "A (2)"; 2 default stessa chiave → dopo `up()`: nomi `A`, `A (2)`, `A (3)`, `A (4)`; 1 solo default (il più recente); insert diretto di un duplicato nome → `QueryException`; insert secondo default → `QueryException`; due righe non default stessa chiave → ok. `test_migration_down` → indici rimossi, insert duplicato ok.
+- [x] **Step 2:** FAIL. **Step 3:** Implementare. **Step 4:** PASS (sqlite).
+- [x] **Step 5:** Commit `feat: migrazione opzionale con indici unici per nome e default`.
 
 ### Task 8: JavaScript — API per istanza + istanza legacy
 
@@ -194,14 +194,14 @@
   - Testi istanze: `messages(locale())` serializzati, sovrascrivibili da `configure({i18n})` (oggetto piatto chiave→testo).
   - **Legacy**: proprietà e metodi 1.0.x su `window.RaccoonLayouts` (`_layouts`, `_pageKey`, `_locale`, `_i18n` = `allMessages()` merge `RaccoonLayoutsConfig.i18n`, `_serverDefaultLayout`, `t`, `setLocale`, `load`, `save`, `saveAs`, `rename`, `delete`, `setDefault`, `copy`, `_dispatchEvent` su `document`, `_init`) con comportamento identico all'attuale: globali `getLayout/setLayout`, routes da `RaccoonLayoutsConfig.routes` (stesse chiavi di oggi, default costruiti da `endpoints()`), nessun header v2. `_locale` default = `config('raccoon_layouts.locale') ?? locale()`. Un solo `console.warn('[raccoon-layouts] API globale deprecata: usare RaccoonLayouts.attach()')` al primo uso di un metodo legacy (escluso `_init`). `_init` a DOMContentLoaded **solo se** esiste `#raccoon-layouts-select` o `typeof window.getLayout === 'function'`.
 
-- [ ] **Step 1:** `ScriptsViewTest` (render di `Blade::render('@raccoonLayoutsScripts')` con utente autenticato):
+- [x] **Step 1:** `ScriptsViewTest` (render di `Blade::render('@raccoonLayoutsScripts')` con utente autenticato):
   - `test_script_contains_guard_and_endpoints` — contiene `__v2`, `X-Raccoon-Layouts`, l'URL `/raccoon-layouts/page/__KEY__`.
   - `test_script_uses_group_endpoints` — con rotte in gruppo `meridian.` (setup Task 2) contiene `/meridian/raccoon-layouts/__ID__/copy`.
   - `test_script_messages_follow_locale` — `locale=null`, app `it` → contiene `Salva come...`.
   - `test_script_renders_twice_without_error` — `Blade::render('@raccoonLayoutsScripts @raccoonLayoutsScripts')` non lancia; il JS contiene il guard.
   - `test_rendered_js_is_valid` — scrive il contenuto dei tag `<script>` in un file temporaneo e lancia `node tests/js/check-scripts.mjs <file>` (usa `node --check` via `child_process` o `new Function`); exit code 0. Skip se `node` non disponibile.
-- [ ] **Step 2:** FAIL. **Step 3:** Implementare la vista. **Step 4:** `composer test` → PASS.
-- [ ] **Step 5:** Commit `feat: API JS per istanza (RaccoonLayouts.attach) con istanza legacy compatibile`.
+- [x] **Step 2:** FAIL. **Step 3:** Implementare la vista. **Step 4:** `composer test` → PASS.
+- [x] **Step 5:** Commit `feat: API JS per istanza (RaccoonLayouts.attach) con istanza legacy compatibile`.
 
 ### Task 9: Vista dropdown nuova, binding data-rl, legacy spostata, pubblicazione
 
@@ -221,15 +221,15 @@
   - auto-attach a DOMContentLoaded: per ogni `[data-raccoon-layouts-grid]` non ancora agganciato → `attach(window[name], { key, container: el })`; se `window[name]` manca → `console.warn`.
 - Provider: publish tag `raccoon-layouts-views` → `[__DIR__.'/../resources/views/dropdown.blade.php' => resource_path('views/vendor/raccoon-layouts/dropdown.blade.php')]` (solo questo file).
 
-- [ ] **Step 1:** `DropdownViewTest`:
+- [x] **Step 1:** `DropdownViewTest`:
   - `test_without_key_renders_legacy_markup` — contiene `id="raccoon-layouts-select"` e `e.target !== document`.
   - `test_with_key_renders_hooks_without_ids` — `@raccoonLayoutsDropdown(['key' => 'clienti.esposizioni', 'grid' => 'gridA'])` contiene `data-raccoon-layouts-key="clienti.esposizioni"`, `data-raccoon-layouts-grid="gridA"`, `data-rl="item-toggle-public"`, nessun `id="raccoon-layouts-`.
   - `test_two_dropdowns_have_no_duplicate_ids` — due chiavi diverse nella stessa render → nessun attributo `id=` ripetuto.
   - `test_key_is_escaped` — `key` con `"` → escaped.
   - `test_publish_tag_contains_only_new_view` — `ServiceProvider::pathsToPublish(RaccoonLayoutsServiceProvider::class, 'raccoon-layouts-views')` ha 1 voce che termina con `dropdown.blade.php` e non contiene `legacy`.
   - `test_rendered_js_is_valid` (Task 8) resta verde.
-- [ ] **Step 2:** FAIL. **Step 3:** Implementare. **Step 4:** PASS.
-- [ ] **Step 5:** Commit `feat: dropdown con hook data-rl per più griglie, vista pubblicabile`.
+- [x] **Step 2:** FAIL. **Step 3:** Implementare. **Step 4:** PASS.
+- [x] **Step 5:** Commit `feat: dropdown con hook data-rl per più griglie, vista pubblicabile`.
 
 ### Task 10: Demo e verifica nel browser
 
@@ -241,10 +241,10 @@
   - `demo/index.html`: due griglie `RaccoonGrid` (IIFE da `../../raccoon-tables/dist/raccoon-tables.iife.js`, path relativo) con chiavi `demo.ordini` e `demo.clienti`, una con `@raccoonLayoutsDropdown(['key'=>…, 'grid'=>'gridA'])`, l'altra con `attach` manuale e `configure({ui})` che logga su `console` invece dei dialog nativi; `@raccoonLayoutsScripts` incluso due volte.
   - `demo/legacy.html`: pagina 1.0.x (globali `getLayout/setLayout/resetLayout` su una griglia, `@raccoonLayoutsDropdown` senza key) **più** una griglia `attach`.
   - Entrambe includono uno shim `fetch` in-memory che imita le rotte (store/update/delete/default/copy/index v1 e v2 secondo l'header).
-- [ ] **Step 1:** Generare la demo e aprirla in Chrome (`file:///…/demo/index.html`).
-- [ ] **Step 2:** Verificare a mano e annotare l'esito: Salva come su griglia A non cambia la select di B; Carica/Reset applicano il layout giusto alla griglia giusta; Rendi pubblico/privato cambia testo; errori 422 passano da `notify`; nessun errore in console; un solo fetch iniziale per istanza nonostante il doppio script.
-- [ ] **Step 3:** In `legacy.html`: la select legacy si popola, Salva/Elimina funzionano, eventi della griglia `attach` non ricostruiscono la select legacy, un solo warning di deprecazione.
-- [ ] **Step 4:** Commit `chore: demo statica per verifica manuale`.
+- [x] **Step 1:** Generare la demo e aprirla in Chrome (`file:///…/demo/index.html`).
+- [x] **Step 2:** Verificare a mano e annotare l'esito: Salva come su griglia A non cambia la select di B; Carica/Reset applicano il layout giusto alla griglia giusta; Rendi pubblico/privato cambia testo; errori 422 passano da `notify`; nessun errore in console; un solo fetch iniziale per istanza nonostante il doppio script.
+- [x] **Step 3:** In `legacy.html`: la select legacy si popola, Salva/Elimina funzionano, eventi della griglia `attach` non ricostruiscono la select legacy, un solo warning di deprecazione.
+- [x] **Step 4:** Commit `chore: demo statica per verifica manuale`.
 
 ### Task 11: Documentazione, changelog, rilascio
 
@@ -252,8 +252,14 @@
 - Modify: `README.md`
 - Create: `CHANGELOG.md`
 
-- [ ] **Step 1:** README: nuova sezione iniziale "Integrazione (consigliata)" — config `register_routes=false` + `RaccoonLayouts::routes()` in gruppo (esempio Meridian con `name('meridian.')` e `route_name_prefix`), `attach` con `key`, eventi e `detail`, contratto `ui` (prompt/confirm/notify) con esempio Tabler, vista pubblicabile (`vendor:publish --tag=raccoon-layouts-views`) e hook `data-rl` (tabella), modalità solo-API, header `X-Raccoon-Layouts: 2` e regole di validazione, `publish_gate` (esempio `Gate::define`), regola "solo il proprietario modifica/elimina, anche i layout pubblici", migrazione opzionale (`vendor:publish --tag=raccoon-layouts-migrations` + `migrate`, cosa fa ai duplicati), traduzioni (`raccoon-layouts-lang`, `locale => null`). Sezioni esistenti spostate sotto "Legacy (deprecated, rimosse in 2.0)". Corretto il riferimento a Packagist/tag.
-- [ ] **Step 2:** `CHANGELOG.md` con voce `1.1.0 — 2026-12-22`: Added / Deprecated / Notes compatibilità.
-- [ ] **Step 3:** `composer test` → PASS completo; `composer validate` → valid.
-- [ ] **Step 4:** Commit `docs: README integrazione 1.1.0 e CHANGELOG`.
+- [x] **Step 1:** README: nuova sezione iniziale "Integrazione (consigliata)" — config `register_routes=false` + `RaccoonLayouts::routes()` in gruppo (esempio Meridian con `name('meridian.')` e `route_name_prefix`), `attach` con `key`, eventi e `detail`, contratto `ui` (prompt/confirm/notify) con esempio Tabler, vista pubblicabile (`vendor:publish --tag=raccoon-layouts-views`) e hook `data-rl` (tabella), modalità solo-API, header `X-Raccoon-Layouts: 2` e regole di validazione, `publish_gate` (esempio `Gate::define`), regola "solo il proprietario modifica/elimina, anche i layout pubblici", migrazione opzionale (`vendor:publish --tag=raccoon-layouts-migrations` + `migrate`, cosa fa ai duplicati), traduzioni (`raccoon-layouts-lang`, `locale => null`). Sezioni esistenti spostate sotto "Legacy (deprecated, rimosse in 2.0)". Corretto il riferimento a Packagist/tag.
+- [x] **Step 2:** `CHANGELOG.md` con voce `1.1.0 — 2026-12-22`: Added / Deprecated / Notes compatibilità.
+- [x] **Step 3:** `composer test` → PASS completo; `composer validate` → valid.
+- [x] **Step 4:** Commit `docs: README integrazione 1.1.0 e CHANGELOG`.
+- [x] Review finale fix 1: migrazione opzionale in database/migrations/optional con tag raccoon-layouts-unique-indexes
+- [x] Review finale fix 2: violazioni unique -> 422 (store/update), copy legacy con retry uniqueName
+- [x] Review finale fix 3-4: action nel payload notify, deprecazione solo dai metodi dati (messaggio inglese)
+- [x] Review finale fix 6-8: liste in LayoutDataRules + KEY_REGEX /D, where con closure, messages() merge su en
+- [x] Review finale fix 5,9 + docs: README e CHANGELOG
+- [x] Review finale: composer test + validate, commit, report
 - [ ] **Step 5:** **Chiedere conferma all'utente** prima di: `git push`, `git tag 1.1.0`, `git push origin 1.1.0`.
