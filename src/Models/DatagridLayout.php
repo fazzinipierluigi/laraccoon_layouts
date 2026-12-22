@@ -26,6 +26,22 @@ class DatagridLayout extends Model
 
     protected $appends = ['is_owner'];
 
+    /**
+     * $base if the user has no layout with that name under the key, otherwise "$base (2)", "$base (3)", ...
+     * The result never exceeds the 255 characters of the name column.
+     */
+    public static function uniqueName(int $userId, string $pageKey, string $base): string
+    {
+        $name = mb_substr($base, 0, 255);
+
+        for ($n = 2; self::where('user_id', $userId)->where('page_key', $pageKey)->where('name', $name)->exists(); $n++) {
+            $suffix = " ($n)";
+            $name = mb_substr($base, 0, 255 - mb_strlen($suffix)) . $suffix;
+        }
+
+        return $name;
+    }
+
     public function getIsOwnerAttribute(): bool
     {
         return (int) $this->user_id === (int) auth()->id();

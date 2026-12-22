@@ -10,6 +10,7 @@ use Fazzinipierluigi\LaraccoonLayouts\Validation\LayoutDataRules;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 
 class DatagridLayoutController extends Controller
@@ -94,16 +95,22 @@ class DatagridLayoutController extends Controller
 
     public function setDefault(int $id): JsonResponse
     {
-        $layout = DatagridLayout::where('id', $id)
-            ->where('user_id', auth()->id())
-            ->firstOrFail();
+        $layout = DB::transaction(function () use ($id) {
+            $owned = DatagridLayout::where('user_id', auth()->id());
+            $pageKey = (clone $owned)->where('id', $id)->firstOrFail()->page_key;
 
-        DatagridLayout::where('user_id', auth()->id())
-            ->where('page_key', $layout->page_key)
-            ->where('is_default', true)
-            ->update(['is_default' => false]);
+            // Locking every row of this user and key serializes concurrent requests.
+            $rows = $owned->where('page_key', $pageKey)->orderBy('id')->lockForUpdate()->get();
+            $layout = $rows->firstWhere('id', $id) ?? abort(404);
 
-        $layout->update(['is_default' => true]);
+            DatagridLayout::whereIn('id', $rows->where('id', '!=', $id)->modelKeys())
+                ->where('is_default', true)
+                ->update(['is_default' => false]);
+
+            $layout->update(['is_default' => true]);
+
+            return $layout;
+        });
 
         return response()->json($layout);
     }
@@ -117,10 +124,18 @@ class DatagridLayoutController extends Controller
             })
             ->firstOrFail();
 
+        $name = RaccoonLayouts::isV2($request)
+            ? DatagridLayout::uniqueName(
+                (int) auth()->id(),
+                $layout->page_key,
+                RaccoonLayouts::messages()['copyPrefix'] . $layout->name
+            )
+            : 'Copia di ' . $layout->name;
+
         $copy = DatagridLayout::create([
             'user_id' => auth()->id(),
             'page_key' => $layout->page_key,
-            'name' => 'Copia di ' . $layout->name,
+            'name' => $name,
             'layout_data' => $layout->layout_data,
             'is_public' => false,
             'is_default' => false,
