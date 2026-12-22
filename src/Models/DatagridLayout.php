@@ -26,6 +26,9 @@ class DatagridLayout extends Model
 
     protected $appends = ['is_owner'];
 
+    // Added by the optional unique indexes migration.
+    protected $hidden = ['default_marker'];
+
     /**
      * $base if the user has no layout with that name under the key, otherwise "$base (2)", "$base (3)", ...
      * The result never exceeds the 255 characters of the name column.
