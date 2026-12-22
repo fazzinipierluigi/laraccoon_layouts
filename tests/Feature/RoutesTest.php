@@ -4,6 +4,7 @@ namespace Fazzinipierluigi\LaraccoonLayouts\Tests\Feature;
 
 use Fazzinipierluigi\LaraccoonLayouts\Http\Controllers\DatagridLayoutController;
 use Fazzinipierluigi\LaraccoonLayouts\Http\Controllers\LayoutController;
+use Fazzinipierluigi\LaraccoonLayouts\Models\DatagridLayout;
 use Fazzinipierluigi\LaraccoonLayouts\RaccoonLayouts;
 use Fazzinipierluigi\LaraccoonLayouts\Tests\TestCase;
 use Illuminate\Support\Facades\Route;
@@ -83,6 +84,29 @@ class RoutesTest extends TestCase
 
         $request->headers->set('X-Raccoon-Layouts', '2');
         $this->assertTrue(RaccoonLayouts::isV2($request));
+    }
+
+    public function test_legacy_get_by_page_action_still_dispatches(): void
+    {
+        Route::middleware(['web', 'auth'])->get('/host/layouts/{pageKey}', [LayoutController::class, 'getByPage']);
+
+        $me = $this->user();
+        $layout = DatagridLayout::create([
+            'user_id' => $me->getAuthIdentifier(),
+            'page_key' => 'k',
+            'name' => 'Mine',
+            'layout_data' => ['foo' => 1],
+            'is_public' => false,
+            'is_default' => false,
+        ]);
+
+        $response = $this->actingAs($me)->getJson('/host/layouts/k');
+
+        $response->assertOk()->assertJsonCount(1)->assertJsonPath('0.id', $layout->id);
+        $this->assertSame(
+            $this->getJson('/raccoon-layouts/page/k')->getContent(),
+            $response->getContent()
+        );
     }
 
     public function test_legacy_layout_controller_class_still_exists(): void
