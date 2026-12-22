@@ -7,6 +7,8 @@ use Fazzinipierluigi\LaraccoonLayouts\Http\Requests\UpdateLayoutRequest;
 use Fazzinipierluigi\LaraccoonLayouts\Models\DatagridLayout;
 use Fazzinipierluigi\LaraccoonLayouts\RaccoonLayouts;
 use Fazzinipierluigi\LaraccoonLayouts\Validation\LayoutDataRules;
+use Illuminate\Database\QueryException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
@@ -54,14 +56,18 @@ class DatagridLayoutController extends Controller
             $this->authorizePublish();
         }
 
-        $layout = DatagridLayout::create([
-            'user_id' => auth()->id(),
-            'page_key' => $data['page_key'],
-            'name' => $data['name'],
-            'layout_data' => $data['layout_data'],
-            'is_public' => $data['is_public'] ?? false,
-            'is_default' => false,
-        ]);
+        try {
+            $layout = DatagridLayout::create([
+                'user_id' => auth()->id(),
+                'page_key' => $data['page_key'],
+                'name' => $data['name'],
+                'layout_data' => $data['layout_data'],
+                'is_public' => $data['is_public'] ?? false,
+                'is_default' => false,
+            ]);
+        } catch (QueryException $e) {
+            return $this->duplicateName($e);
+        }
 
         return response()->json($layout, 201);
     }
@@ -77,7 +83,11 @@ class DatagridLayoutController extends Controller
             $this->authorizePublish();
         }
 
-        $layout->update($data);
+        try {
+            $layout->update($data);
+        } catch (QueryException $e) {
+            return $this->duplicateName($e);
+        }
 
         return response()->json($layout);
     }
@@ -132,7 +142,7 @@ class DatagridLayoutController extends Controller
             )
             : 'Copia di ' . $layout->name;
 
-        $copy = DatagridLayout::create([
+        $create = fn (string $name) => DatagridLayout::create([
             'user_id' => auth()->id(),
             'page_key' => $layout->page_key,
             'name' => $name,
@@ -141,7 +151,51 @@ class DatagridLayoutController extends Controller
             'is_default' => false,
         ]);
 
+        try {
+            $copy = $create($name);
+        } catch (QueryException $e) {
+            if (! self::isUniqueViolation($e)) {
+                throw $e;
+            }
+
+            // Legacy names collide under the optional unique indexes, v2 ones only on a race: one retry with a suffix.
+            try {
+                $copy = $create(DatagridLayout::uniqueName((int) auth()->id(), $layout->page_key, $name));
+            } catch (QueryException $e) {
+                return $this->duplicateName($e);
+            }
+        }
+
         return response()->json($copy, 201);
+    }
+
+    /**
+     * The 422 of a name already taken, as the validator would give it; any other database error is rethrown.
+     * Needed for legacy requests, which do not validate names, once the optional unique indexes exist.
+     */
+    private function duplicateName(QueryException $e): JsonResponse
+    {
+        if (! self::isUniqueViolation($e)) {
+            throw $e;
+        }
+
+        $message = trans('validation.unique', ['attribute' => 'name']);
+
+        return response()->json(['message' => $message, 'errors' => ['name' => [$message]]], 422);
+    }
+
+    private static function isUniqueViolation(QueryException $e): bool
+    {
+        // Laravel 10+ maps unique violations of every driver to their own exception.
+        if (class_exists(UniqueConstraintViolationException::class)) {
+            return $e instanceof UniqueConstraintViolationException;
+        }
+
+        // Laravel 9: SQLSTATE 23000 covers every integrity constraint, the message tells unique ones apart.
+        $state = (string) $e->getCode();
+
+        return $state === '23505'
+            || ($state === '23000' && preg_match('/unique|duplicate/i', $e->getMessage()) === 1);
     }
 
     private function authorizePublish(): void
