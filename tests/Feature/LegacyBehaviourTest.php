@@ -96,4 +96,30 @@ class LegacyBehaviourTest extends TestCase
         $this->assertFalse($first->refresh()->is_default);
         $this->assertTrue($second->refresh()->is_default);
     }
+
+    public function test_owner_can_update_layout(): void
+    {
+        $owner = $this->user();
+        $layout = $this->layout($owner);
+
+        $this->actingAs($owner)
+            ->putJson("/raccoon-layouts/{$layout->id}", ['name' => 'Renamed'])
+            ->assertOk()
+            ->assertJsonPath('id', $layout->id)
+            ->assertJsonPath('name', 'Renamed');
+
+        $this->assertSame('Renamed', $layout->refresh()->name);
+    }
+
+    public function test_owner_can_delete_layout(): void
+    {
+        $owner = $this->user();
+        $layout = $this->layout($owner);
+
+        $response = $this->actingAs($owner)->deleteJson("/raccoon-layouts/{$layout->id}");
+
+        $response->assertOk();
+        $this->assertSame('{"message":"Deleted"}', $response->getContent());
+        $this->assertNull(DatagridLayout::find($layout->id));
+    }
 }

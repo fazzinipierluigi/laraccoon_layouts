@@ -24,10 +24,13 @@ class RaccoonLayoutsServiceProvider extends ServiceProvider
 
     private function registerRoutes(): void
     {
+        if (! config('raccoon_layouts.register_routes')) {
+            return;
+        }
+
         Route::middleware(config('raccoon_layouts.middleware'))
             ->prefix(config('raccoon_layouts.route_prefix'))
-            ->name('raccoon-layouts.')
-            ->group(__DIR__ . '/../routes/api.php');
+            ->group(fn () => RaccoonLayouts::routes(['prefix' => '']));
     }
 
     private function registerDirectives(): void
