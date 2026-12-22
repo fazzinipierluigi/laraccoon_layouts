@@ -60,6 +60,51 @@ class RaccoonLayouts
     }
 
     /**
+     * The configured locale (null: the application locale), or 'en' when it has no translations.
+     */
+    public static function locale(): string
+    {
+        $locale = config('raccoon_layouts.locale') ?? app()->getLocale();
+
+        return self::lines($locale) === null ? 'en' : $locale;
+    }
+
+    /**
+     * The package texts for the given locale (default: the configured one).
+     *
+     * @return array<string, string>
+     */
+    public static function messages(?string $locale = null): array
+    {
+        return self::lines($locale ?? self::locale()) ?? self::lines('en');
+    }
+
+    /**
+     * The texts of every bundled locale, for the legacy script which can switch language client side.
+     *
+     * @return array<string, array<string, string>>
+     */
+    public static function allMessages(): array
+    {
+        $messages = [];
+        foreach (['en', 'it', 'es', 'fr', 'de'] as $locale) {
+            $messages[$locale] = self::messages($locale);
+        }
+
+        return $messages;
+    }
+
+    /**
+     * Translation lines of a locale, without Laravel's fallback locale; null when missing.
+     */
+    private static function lines(string $locale): ?array
+    {
+        $lines = app('translator')->get('raccoon-layouts::raccoon-layouts', [], $locale, false);
+
+        return is_array($lines) ? $lines : null;
+    }
+
+    /**
      * Whether the current user may make a layout public.
      */
     public static function canPublish(): bool

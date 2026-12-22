@@ -16,6 +16,7 @@ class RaccoonLayoutsServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->loadViewsFrom(__DIR__ . '/../resources/views', 'raccoon-layouts');
+        $this->loadTranslationsFrom(__DIR__ . '/../lang', 'raccoon-layouts');
 
         $this->registerRoutes();
         $this->registerDirectives();
@@ -56,6 +57,9 @@ class RaccoonLayoutsServiceProvider extends ServiceProvider
                 __DIR__ . '/../database/migrations/' => database_path('migrations'),
             ], 'raccoon-layouts-migrations');
 
+            $this->publishes([
+                __DIR__ . '/../lang' => lang_path('vendor/raccoon-layouts'),
+            ], 'raccoon-layouts-lang');
         }
     }
 }
