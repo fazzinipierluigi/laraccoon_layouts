@@ -262,4 +262,4 @@
 - [x] Review finale fix 6-8: liste in LayoutDataRules + KEY_REGEX /D, where con closure, messages() merge su en
 - [x] Review finale fix 5,9 + docs: README e CHANGELOG
 - [x] Review finale: composer test + validate, commit, report
-- [ ] **Step 5:** **Chiedere conferma all'utente** prima di: `git push`, `git tag 1.1.0`, `git push origin 1.1.0`.
+- [x] **Step 5:** **Chiedere conferma all'utente** prima di: `git push`, `git tag 1.1.0`, `git push origin 1.1.0`.
