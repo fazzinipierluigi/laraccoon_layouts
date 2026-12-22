@@ -7,6 +7,7 @@
     the menu is left to the view (e.g. Bootstrap data-bs-toggle). In data-rl="item-toggle-public" an element with
     data-rl-label, when present, receives the text instead of the item itself (to keep icons).
     No script here: several dropdowns can share a page.
+    Keep the keyless guard below when rewriting this view: views compiled by 1.0.x reach it with no key.
 --}}
 @php
     $params = $params ?? [];

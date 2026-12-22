@@ -2,36 +2,469 @@
 
 Laravel package per il salvataggio e la gestione dei layout di [Raccoon Tables](https://github.com/fazzinipierluigi/raccoon-tables).
 
+- [Integrazione (consigliata)](#integrazione-consigliata)
+- [Aggiornamento da 1.0.x](#aggiornamento-da-10x)
+- [Configurazione](#configurazione)
+- [API HTTP](#api-http)
+- [Legacy (deprecated, rimosse in 2.0)](#legacy-deprecated-rimosse-in-20)
+
+Le novità di ogni versione sono nel [CHANGELOG](CHANGELOG.md).
+
 ---
 
-## 1. Installazione e pubblicazione asset
+## Integrazione (consigliata)
 
-### Installazione via Composer
+API per istanza: più griglie per pagina, chiave scelta da chi integra, rotte dentro i permessi dell'app, interfaccia sostituibile, nessuna funzione globale.
 
-```bash
-composer require fazzinipierluigi/laraccoon-layouts
-```
-
-Il service provider viene registrato automaticamente tramite Laravel package auto-discovery.
-
-### Pubblicazione della configurazione
+### Installazione
 
 ```bash
+composer require fazzinipierluigi/laraccoon-layouts:^1.1
 php artisan vendor:publish --tag=raccoon-layouts-config
+php artisan vendor:publish --tag=raccoon-layouts-migrations
+php artisan migrate
 ```
 
-Crea il file `config/raccoon_layouts.php` nella tua applicazione.
+Il service provider viene registrato con la package auto-discovery.
 
-### Pubblicazione della migrazione
+> Il tag `raccoon-layouts-migrations` pubblica **due** migrazioni: la creazione della tabella (obbligatoria) e gli [indici unici](#migrazione-opzionale-indici-unici) (opzionale). Se non vuoi la seconda, cancella `2024_06_01_000000_add_unique_indexes_to_datagrid_layouts.php` prima di `migrate`.
+
+> Le versioni sono pubblicate come tag git. Se Composer non trova una versione stabile, verifica che il pacchetto sia registrato e aggiornato su Packagist (oppure dichiaralo in `repositories` come repository `vcs`).
+
+### Avvio rapido
+
+La pagina deve avere il meta CSRF (oppure passa il token con `RaccoonLayouts.configure({ csrfToken })`).
+
+```blade
+<meta name="csrf-token" content="{{ csrf_token() }}">
+
+@raccoonLayoutsDropdown(['key' => 'clienti.esposizioni', 'id' => 'layout-esposizioni'])
+<div id="griglia-esposizioni"></div>
+
+@raccoonLayoutsScripts
+<script>
+    const grid = new RaccoonGrid(/* ... */);   // la tua griglia Raccoon Tables
+
+    const layouts = RaccoonLayouts.attach(grid, {
+        key: 'clienti.esposizioni',
+        container: '#layout-esposizioni',
+    });
+</script>
+```
+
+- `@raccoonLayoutsScripts` definisce `window.RaccoonLayouts`: va messo **prima** delle chiamate a `attach`. Metterlo due volte nella pagina non ha effetti.
+- La **chiave** identifica la tabella, non la pagina: deve rispettare `^[A-Za-z0-9._:-]{1,40}$`. Usando la stessa chiave in pagine diverse (es. le esposizioni nella scheda cliente) i layout sono condivisi.
+- Più griglie: un dropdown (o nessuno) e una chiamata `attach` per ciascuna, con chiavi diverse.
+
+### `attach` e l'istanza
+
+```js
+const inst = RaccoonLayouts.attach(grid, {
+    key: 'clienti.esposizioni',   // obbligatoria
+    container: '#layout-esposizioni', // opzionale: elemento o selettore
+    ui: { prompt, confirm, notify },  // opzionale: override per questa istanza
+    autoloadDefault: true,        // default: applica il layout predefinito dell'utente al primo caricamento
+});
+```
+
+`grid` è un oggetto con `getLayout()` e `setLayout(layout)`, più `resetLayout()` opzionale (senza, il reset riapplica il layout che la griglia aveva al momento di `attach`). `attach` lancia un errore se la chiave non è valida, se mancano i metodi o se il selettore `container` non trova nulla.
+
+| Metodo | Effetto |
+|--------|---------|
+| `refresh()` | Ricarica l'elenco dal server (lo fa già `attach`) |
+| `load(id)` / `reset()` | Applica un layout alla griglia / torna al layout iniziale |
+| `save(id)` | Sovrascrive il layout con quello corrente della griglia |
+| `saveAs(name, isPublic)` | Crea un nuovo layout |
+| `rename(id, name)` / `copy(id)` / `delete(id)` | Rinomina, duplica, elimina |
+| `setDefault(id)` / `setPublic(id, bool)` | Imposta il predefinito / la visibilità |
+| `promptSaveAs()`, `promptRename(id)`, `confirmDelete(id)` | Come sopra, passando dalla UI; risolvono `null` se annullate |
+| `togglePublic(id)` | Inverte la visibilità |
+| `on(evento, fn)` / `off(evento, fn)` | Ascolta gli eventi |
+| `detach()` | Scollega l'istanza: rimuove i listener e ignora le richieste in corso |
+
+Le azioni restituiscono una Promise (rigettata in caso di errore). Proprietà utili: `key`, `grid`, `layouts`, `selectedId`, `canPublish`, `container`.
+
+### Eventi
+
+Ogni evento arriva ai callback di `inst.on(nome, fn)` e, se c'è un `container`, anche come `CustomEvent` `raccoon-layouts:<nome>` sul container (con bubbling). Le istanze `attach` **non** emettono su `document`; un listener su `document` li riceve comunque per bubbling, quindi controlla `detail.key`.
+
+`detail` è sempre `{ instance, key, data }`:
+
+| Nome | `detail.data` |
+|------|---------------|
+| `loaded` | array dei layout |
+| `selected` | layout applicato, oppure `null` dopo un reset |
+| `saved`, `saved-as`, `renamed`, `copied`, `default-set`, `visibility-changed` | oggetto layout |
+| `deleted` | `{ id }` |
+| `error` | `{ action, message, error }` |
+
+```js
+inst.on('saved-as', ({ key, data }) => console.log(key, data.name));
+
+document.querySelector('#layout-esposizioni')
+    .addEventListener('raccoon-layouts:error', (e) => console.warn(e.detail.data.message));
+```
+
+### UI sostituibile: `prompt`, `confirm`, `notify`
+
+| Callback | Argomento | Valore di ritorno (anche in una Promise) |
+|----------|-----------|------------------------------------------|
+| `prompt` | `{ title, label, value }` | stringa, oppure `null` se annullato |
+| `confirm` | `{ title, message, danger }` | booleano |
+| `notify` | `{ type, message }` | nessuno (oggi il pacchetto la chiama solo con `type: 'error'`) |
+
+I default sono `window.prompt/confirm/alert`. Si sostituiscono per tutta la pagina con `configure` (o per istanza con l'opzione `ui`). Esempio con le modali Tabler/Bootstrap (adatta `bootstrap.Modal` a come il tuo bundle espone Bootstrap):
+
+```js
+function modale({ title, text, value, danger }) {
+    return new Promise((resolve) => {
+        const el = document.createElement('div');
+        el.className = 'modal fade';
+        el.tabIndex = -1;
+        el.innerHTML = `
+            <div class="modal-dialog modal-sm modal-dialog-centered">
+              <form class="modal-content">
+                <div class="modal-header"><h5 class="modal-title"></h5></div>
+                <div class="modal-body"><label class="form-label"></label></div>
+                <div class="modal-footer">
+                  <button type="button" class="btn" data-bs-dismiss="modal">Annulla</button>
+                  <button type="submit" class="btn ${danger ? 'btn-danger' : 'btn-primary'}">OK</button>
+                </div>
+              </form>
+            </div>`;
+        el.querySelector('.modal-title').textContent = title;
+        el.querySelector('.form-label').textContent = text;
+
+        let input = null;
+        if (value !== undefined) {
+            input = document.createElement('input');
+            input.className = 'form-control';
+            input.value = value;
+            el.querySelector('.modal-body').appendChild(input);
+        }
+
+        document.body.appendChild(el);
+        const modal = new bootstrap.Modal(el);
+        let result = input ? null : false;
+
+        el.querySelector('form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            result = input ? input.value : true;
+            modal.hide();
+        });
+        el.addEventListener('shown.bs.modal', () => input && input.focus());
+        el.addEventListener('hidden.bs.modal', () => {
+            modal.dispose();
+            el.remove();
+            resolve(result);
+        });
+        modal.show();
+    });
+}
+
+RaccoonLayouts.configure({
+    ui: {
+        prompt: (o) => modale({ title: o.title, text: o.label, value: o.value || '' }),
+        confirm: (o) => modale({ title: o.title, text: o.message, danger: o.danger }),
+        notify: (o) => mostraToast(o.type, o.message), // il toast/alert Tabler della tua app
+    },
+});
+```
+
+`configure` accetta anche:
+
+- `csrfToken`;
+- `i18n`: `{ chiave: testo }`, per i testi generati da JavaScript (finestre, errori, placeholder della select, voce pubblico/privato). Le voci di menu sono scritte lato server: per cambiarle usa le [traduzioni](#traduzioni);
+- `endpoints`: `{ index, store, update, destroy, default, copy }`, con i segnaposto `__KEY__` e `__ID__`. Gli URL sono usati **così come sono** (nessun prefisso per installazioni in sottocartella).
+
+Chiama `configure` prima di `attach`.
+
+### Il dropdown e la vista pubblicabile
+
+`@raccoonLayoutsDropdown` con `key` genera il markup dell'istanza, senza id fissi.
+
+| Parametro | Significato |
+|-----------|-------------|
+| `key` | obbligatorio per il nuovo markup (senza, si ottiene quello [legacy](#legacy-deprecated-rimosse-in-20)) |
+| `id` | id del wrapper |
+| `class` | classi aggiuntive del wrapper |
+| `grid` | nome di una variabile globale con la griglia: collega l'istanza da solo |
+
+Con `grid` non serve chiamare `attach` (non fare entrambe le cose sullo stesso dropdown):
+
+```blade
+@raccoonLayoutsDropdown(['key' => 'clienti.esposizioni', 'grid' => 'gridEsposizioni'])
+```
+
+> L'auto-attach legge `window['gridEsposizioni']` al `DOMContentLoaded`. Griglie dichiarate con `let`/`const`, dentro moduli o create in un handler `DOMContentLoaded` registrato dopo lo script **non vengono trovate**: in quei casi usa `attach`.
+
+Per riscrivere il markup:
+
+```bash
+php artisan vendor:publish --tag=raccoon-layouts-views
+```
+
+Crea `resources/views/vendor/raccoon-layouts/dropdown.blade.php`. Il JavaScript lavora solo sugli attributi `data-rl`, non su tag o classi:
+
+| Hook | Elemento |
+|------|----------|
+| `data-rl="select"` | `<select>` dei layout (riempita da JS) |
+| `data-rl="menu-trigger"` | apre/chiude il menu (opzionale) |
+| `data-rl="menu"` | menu gestito dal trigger (inizialmente `hidden`) |
+| `data-rl="item-save"` | Salva |
+| `data-rl="item-save-as"` | Salva come |
+| `data-rl="item-rename"` | Rinomina |
+| `data-rl="item-copy"` | Copia |
+| `data-rl="item-set-default"` | Imposta predefinito |
+| `data-rl="item-toggle-public"` | Rendi pubblico/privato |
+| `data-rl="item-delete"` | Elimina |
+| `data-rl-label` | dentro `item-toggle-public`: riceve il testo (per non perdere le icone) |
+
+Regole per la vista personalizzata:
+
+- **mantieni in testa la guardia `@if(empty($params['key']))`** della vista originale: i dropdown senza chiave arrivano ancora qui dalle viste compilate dalla 1.0.x;
+- mantieni l'attributo `data-raccoon-layouts-key` (e `data-raccoon-layouts-grid` se usi `grid`);
+- deve contenere almeno un attributo `data-rl=`: senza, viene considerata una copia 1.0.x e ignorata per i dropdown con chiave;
+- le voci che non ti servono si possono omettere. Quelle non utilizzabili ricevono `aria-disabled="true"`.
+
+Esempio Tabler con il dropdown di Bootstrap: **ometti `data-rl="menu-trigger"`** quando usi `data-bs-toggle` (e non mettere `hidden` sul menu).
+
+```blade
+{{-- dentro il ramo @else della guardia --}}
+<div class="d-flex gap-2 {{ $params['class'] ?? '' }}" data-raccoon-layouts-key="{{ $params['key'] }}"
+     @if(!empty($params['id'])) id="{{ $params['id'] }}" @endif
+     @if(!empty($params['grid'])) data-raccoon-layouts-grid="{{ $params['grid'] }}" @endif>
+    <select class="form-select" data-rl="select"></select>
+    <div class="dropdown">
+        <button type="button" class="btn dropdown-toggle" data-bs-toggle="dropdown">{{ __('raccoon-layouts::raccoon-layouts.menuBtn') }}</button>
+        <div class="dropdown-menu dropdown-menu-end">
+            <a href="#" class="dropdown-item" data-rl="item-save">{{ __('raccoon-layouts::raccoon-layouts.save') }}</a>
+            <a href="#" class="dropdown-item" data-rl="item-save-as">{{ __('raccoon-layouts::raccoon-layouts.saveAs') }}</a>
+            <a href="#" class="dropdown-item" data-rl="item-rename">{{ __('raccoon-layouts::raccoon-layouts.rename') }}</a>
+            <a href="#" class="dropdown-item" data-rl="item-copy">{{ __('raccoon-layouts::raccoon-layouts.copy') }}</a>
+            <a href="#" class="dropdown-item" data-rl="item-set-default">{{ __('raccoon-layouts::raccoon-layouts.setDefault') }}</a>
+            <a href="#" class="dropdown-item" data-rl="item-toggle-public"><span data-rl-label></span></a>
+            <div class="dropdown-divider"></div>
+            <a href="#" class="dropdown-item text-danger" data-rl="item-delete">{{ __('raccoon-layouts::raccoon-layouts.delete') }}</a>
+        </div>
+    </div>
+</div>
+```
+
+```css
+.dropdown-item[aria-disabled="true"] { opacity: .5; pointer-events: none; }
+```
+
+> `__()` usa la lingua dell'app; la vista del pacchetto usa invece quella di `raccoon_layouts.locale`. Con `locale => null` coincidono.
+
+Se sostituisci la `<select>` con una combobox costruita sopra di essa (es. Tom Select), risincronizzala negli eventi `loaded`, `selected`, ecc.: i callback registrati con `on` vengono eseguiti dopo l'aggiornamento della select.
+
+### Solo API, senza markup
+
+Ometti `container` e il dropdown: usa metodi ed eventi con i tuoi componenti.
+
+```js
+const inst = RaccoonLayouts.attach(grid, { key: 'clienti.esposizioni' });
+
+inst.on('loaded', ({ data }) => miaCombobox.setOptions(data));
+miaCombobox.onChange((id) => (id ? inst.load(id) : inst.reset()));
+pulsanteSalva.onclick = () => inst.promptSaveAs();
+```
+
+Ogni layout ha `id`, `name`, `layout_data`, `is_public`, `is_default` e `is_owner`.
+
+### Rotte dentro i permessi dell'app
+
+Di default il pacchetto registra le rotte con il middleware `['web', 'auth']`. Per metterle in un tuo gruppo (prefisso, ACL), disattiva la registrazione automatica:
+
+```php
+// config/raccoon_layouts.php
+'register_routes'   => false,
+'route_name_prefix' => 'meridian.raccoon-layouts.',
+'locale'            => null,
+```
+
+e chiama `RaccoonLayouts::routes()` nel gruppo. Esempio per Meridian:
+
+```php
+// routes/web.php
+use Fazzinipierluigi\LaraccoonLayouts\RaccoonLayouts;
+use Illuminate\Support\Facades\Route;
+
+Route::middleware(['web', 'auth', 'acl']) // 'acl': il middleware di just-a-gate registrato nell'app
+    ->prefix('meridian')
+    ->name('meridian.')
+    ->group(function () {
+        RaccoonLayouts::routes(); // /meridian/raccoon-layouts/..., nomi meridian.raccoon-layouts.*
+    });
+```
+
+- `routes()` non aggiunge middleware: protezione e autenticazione sono quelle del gruppo (l'utente deve essere autenticato).
+- `RaccoonLayouts::routes(['prefix' => 'layouts'])` cambia il segmento `raccoon-layouts`.
+- `route_name_prefix` deve coincidere con il nome effettivo delle rotte: serve a generare gli URL passati a JavaScript.
+- Il controller è `DatagridLayoutController`: le ACL che derivano la chiave dal nome del controller (just-a-gate) useranno quella.
+- Azioni: `index`, `store`, `update`, `destroy`, `setDefault`, `copy`.
+
+### Validazione
+
+Le istanze `attach` mandano l'header `X-Raccoon-Layouts: 2`, che attiva le regole seguenti. **Le richieste legacy (senza header) sono validate come nella 1.0.x.**
+
+| Campo | Regola |
+|-------|--------|
+| `page_key` (e chiave dell'elenco) | `^[A-Za-z0-9._:-]{1,40}$` |
+| `name` | obbligatorio, max 255, spazi esterni rimossi, unico per utente e chiave |
+| `layout_data` | array; JSON di al massimo `max_layout_bytes` byte (default 65536) |
+| `layout_data.columns` | obbligatorio e non vuoto, max 500; ogni voce: `id` (stringa, obbligatoria, max 191), `hidden` (booleano), `width` (0–10000), `pinned` (`left`, `right` o `null`) |
+| `layout_data.sort` | opzionale, max 50; `columnId` obbligatorio, `dir` `ASC` o `DESC` |
+| `layout_data.filters` | opzionale, max 100; `columnId` e `sign` obbligatori, `value` libero |
+| `layout_data.pagination` | opzionale; `page` intero ≥ 1, `pageSize` intero 1–10000 |
+| `layout_data.rowGroups` | opzionale, max 50 stringhe |
+
+`sign` (FilterSign di Raccoon Tables): `=`, `!=`, `==`, `!==`, `>`, `<`, `>=`, `<=`, `a_`, `_a`, `regex`, `empty`, `!empty`, `+`, `-`, `in`, `T`, `F`.
+
+Le chiavi non elencate vengono **scartate**. In caso di 422 `notify` riceve il primo messaggio di validazione.
+
+### Chi può pubblicare: `publish_gate`
+
+```php
+// config/raccoon_layouts.php
+'publish_gate' => 'raccoon-layouts.publish',
+
+// app/Providers/AppServiceProvider.php, in boot()
+Gate::define('raccoon-layouts.publish', fn (User $user) => $user->is_admin);
+```
+
+- `null` (default): chiunque può pubblicare.
+- Il controllo si applica solo al passaggio da privato a pubblico (anche dalle pagine legacy): 403 se negato. Un layout già pubblico resta gestibile dal proprietario, che può sempre renderlo privato.
+- L'elenco (v2) espone `meta.can_publish`; la voce "Rendi pubblico" è nascosta quando è `false` e il layout è privato.
+
+### Proprietà dei layout
+
+I layout pubblici sono visibili, applicabili e copiabili da tutti. **Solo il proprietario** può modificarli, rinominarli, eliminarli o impostarli come predefiniti: agli altri il server risponde 404. La copia è sempre privata e non predefinita. Per ogni utente e chiave c'è al massimo un predefinito.
+
+### Migrazione opzionale: indici unici
+
+Il pacchetto funziona senza. Garantisce anche nel database il nome unico e il predefinito unico per utente e chiave. Per installazioni esistenti:
 
 ```bash
 php artisan vendor:publish --tag=raccoon-layouts-migrations
 php artisan migrate
 ```
 
+Fai un backup prima. La migrazione sistema i duplicati esistenti:
+
+- i nomi ripetuti diventano `Nome (2)`, `Nome (3)`, ...;
+- tra più predefiniti resta solo quello aggiornato più di recente.
+
+Attenzione:
+
+- dopo averla applicata, un salvataggio **legacy (1.0.x)** con un nome già usato fallisce a livello di database (errore 500), perché le richieste legacy non validano l'unicità. Applicala quando tutte le pagine usano `attach`, oppure accetta questo comportamento;
+- l'indice sul predefinito è creato su MySQL, MariaDB, PostgreSQL e SQLite; sugli altri driver solo quello sul nome;
+- su SQLite il rollback richiede SQLite ≥ 3.35.
+
+### Traduzioni
+
+Testi inclusi: `en`, `it`, `es`, `fr`, `de`.
+
+- `locale => 'en'` (default): testi inglesi, come nella 1.0.x;
+- `locale => null`: segue `app()->getLocale()` (lingua senza traduzioni: `en`);
+- per modificarli: `php artisan vendor:publish --tag=raccoon-layouts-lang`, che crea `lang/vendor/raccoon-layouts/{lingua}/raccoon-layouts.php`.
+
 ---
 
-## 2. Registrazione dello stack scripts nel layout base
+## Aggiornamento da 1.0.x
+
+Con `composer update` non serve cambiare nulla: rotte, pagine, payload ed eventi legacy restano compatibili, e la migrazione nuova è opzionale.
+
+- Consigliato: `php artisan view:clear`.
+- Se hai pubblicato le viste con la 1.0.0–1.0.2 (`resources/views/vendor/raccoon-layouts/`):
+  - il vecchio `dropdown.blade.php` continua a funzionare per i dropdown **senza chiave**; quelli con chiave usano la vista del pacchetto e viene scritto un warning nel log;
+  - un vecchio `scripts.blade.php` pubblicato **nasconde la nuova API JavaScript**: fanne un backup e cancellalo.
+- `php artisan vendor:publish --tag=raccoon-layouts-views --force` **sovrascrive** la vista personalizzata: fai prima un backup.
+
+---
+
+## Configurazione
+
+```php
+// config/raccoon_layouts.php
+return [
+    'register_routes'   => true,                  // false: chiama tu RaccoonLayouts::routes()
+    'route_prefix'      => 'raccoon-layouts',     // prefisso URI delle rotte automatiche
+    'route_name_prefix' => 'raccoon-layouts.',    // prefisso dei nomi usato per generare gli URL
+    'middleware'        => ['web', 'auth'],       // solo rotte automatiche
+    'user_model'        => App\Models\User::class,
+    'page_key_strategy' => 'url',                 // deprecated: chiave implicita legacy
+    'locale'            => 'en',                  // 'en' | 'it' | 'es' | 'fr' | 'de' | null (lingua dell'app)
+    'publish_gate'      => null,                  // ability Gate per pubblicare; null: tutti
+    'max_layout_bytes'  => 65536,                 // richieste v2
+];
+```
+
+Se hai già un config pubblicato con la 1.0.x, le chiavi mancanti prendono il valore di default.
+
+---
+
+## API HTTP
+
+Prefisso di default `/raccoon-layouts`. Richiedono autenticazione e, per le scritture, il token CSRF in `X-CSRF-TOKEN`. Con `X-Raccoon-Layouts: 2` si applica la [validazione v2](#validazione).
+
+| Metodo e URI | Nome rotta | Effetto |
+|--------------|------------|---------|
+| `GET page/{page_key}` | `raccoon-layouts.index` | Layout propri e pubblici per la chiave |
+| `POST store` | `raccoon-layouts.store` | Crea (201) |
+| `PUT {id}` | `raccoon-layouts.update` | `name`, `layout_data`, `is_public` (tutti opzionali) |
+| `DELETE {id}` | `raccoon-layouts.destroy` | Elimina: `{"message": "Deleted"}` |
+| `POST {id}/default` | `raccoon-layouts.default` | Imposta il predefinito (ripetibile: resta predefinito) |
+| `POST {id}/copy` | `raccoon-layouts.copy` | Duplica un layout proprio o pubblico (201) |
+
+`GET page/{page_key}` senza header restituisce un array; con l'header v2 restituisce:
+
+```json
+{
+    "data": [
+        {
+            "id": 1,
+            "user_id": 42,
+            "name": "Layout Mensile",
+            "layout_data": { "columns": [{ "id": "nome" }] },
+            "is_public": false,
+            "is_default": true,
+            "is_owner": true
+        }
+    ],
+    "meta": { "can_publish": true }
+}
+```
+
+Body di `POST store`:
+
+```json
+{
+    "name": "Il mio layout",
+    "page_key": "clienti.esposizioni",
+    "layout_data": { "columns": [{ "id": "nome", "width": 200 }] },
+    "is_public": false
+}
+```
+
+Il nome della copia: con l'header v2 è il prefisso tradotto (`copyPrefix`) più il nome, reso unico con ` (2)`, ` (3)`, ...; senza header è `Copia di <nome>`, come nella 1.0.x.
+
+| Codice | Causa |
+|--------|-------|
+| 401 | Utente non autenticato |
+| 403 | Pubblicazione non permessa (`publish_gate`) |
+| 404 | Layout inesistente o non tuo, oppure `{id}` non numerico |
+| 419 | Token CSRF mancante o scaduto |
+| 422 | Validazione fallita: il body contiene `errors` |
+
+---
+
+## Legacy (deprecated, rimosse in 2.0)
+
+L'API 1.0.x (funzioni globali, dropdown senza `key`, chiave calcolata dall'URL, `LayoutController`) continua a funzionare. Il primo uso dell'API globale scrive un avviso in console. L'istanza legacy carica i layout solo se la pagina ha il dropdown senza chiave, le funzioni globali `getLayout`/`setLayout` o `window.RaccoonLayoutsConfig`.
+
+### Script nello stack Blade
 
 La direttiva `@raccoonLayoutsScripts` emette il tag `<script>` inline. Se vuoi controllarne il posizionamento con lo stack di Blade, aggiungi nel tuo layout base (es. `layouts/app.blade.php`) prima di `</body>`:
 
@@ -53,11 +486,9 @@ Oppure includi direttamente la direttiva dove preferisci:
 @raccoonLayoutsScripts
 ```
 
----
+### Direttive senza `key`
 
-## 3. Uso delle direttive con esempi HTML completi
-
-### Esempio completo di una pagina con Raccoon Tables
+#### Esempio completo di una pagina con Raccoon Tables
 
 ```blade
 <!DOCTYPE html>
@@ -88,13 +519,13 @@ Oppure includi direttamente la direttiva dove preferisci:
 </html>
 ```
 
-### @raccoonLayoutsDropdown con classe personalizzata
+#### @raccoonLayoutsDropdown con classe personalizzata
 
 ```blade
 @raccoonLayoutsDropdown(['class' => 'toolbar__layouts'])
 ```
 
-### @raccoonLayoutsScripts con pageKey manuale
+#### @raccoonLayoutsScripts con pageKey manuale
 
 ```blade
 <script>
@@ -105,9 +536,7 @@ Oppure includi direttamente la direttiva dove preferisci:
 @raccoonLayoutsScripts
 ```
 
----
-
-## 4. Guida alla stilizzazione: classi BEM
+### Stilizzazione: classi BEM del dropdown
 
 Il dropdown emette markup con classi BEM `raccoon-layouts__*`. Nessuno stile inline è presente — personalizza liberamente con CSS.
 
@@ -132,7 +561,7 @@ Il dropdown emette markup con classi BEM `raccoon-layouts__*`. Nessuno stile inl
 | `raccoon-layouts__menu-item--needs-selection` | `<li>` | Modificatore: voce disabilitata (`aria-disabled`) se nessun layout selezionato |
 | `raccoon-layouts__menu-divider` | `<li>` | Separatore visivo nel menu |
 
-### Esempio CSS
+#### Esempio CSS
 
 ```css
 .raccoon-layouts__wrapper {
@@ -173,22 +602,20 @@ Il dropdown emette markup con classi BEM `raccoon-layouts__*`. Nessuno stile inl
 }
 ```
 
----
+### page_key calcolato
 
-## 5. Guida al page_key
-
-### Come viene generato
+#### Come viene generato
 
 Il `page_key` è un hash SHA1 calcolato server-side al momento del rendering della direttiva `@raccoonLayoutsScripts`. La strategia dipende dal valore di `page_key_strategy` nella configurazione:
 
 | Strategia | Sorgente del hash | Esempio sorgente |
 |-----------|-------------------|-----------------|
-| `url` (default) | URL completo della richiesta (`request()->url()`) | `https://example.com/ordini?tab=aperti` |
+| `url` (default) | URL della richiesta senza query string (`request()->url()`) | `https://example.com/ordini` |
 | `route_name` | Nome della route Laravel (`request()->route()->getName()`) | `ordini.index` |
 
-La strategia `route_name` è consigliata quando l'URL contiene parametri variabili (query string, paginazione) ma si vuole condividere lo stesso pool di layout.
+La strategia `route_name` è consigliata quando l'URL contiene parametri variabili (es. `/clienti/{id}`) ma si vuole condividere lo stesso pool di layout.
 
-### Sovrascrivere il pageKey manualmente
+#### Sovrascrivere il pageKey manualmente
 
 Per usare un pageKey custom (utile per condividere layout tra URL diversi o per chiavi semantiche):
 
@@ -212,13 +639,11 @@ Oppure con un hash già calcolato:
 @raccoonLayoutsScripts
 ```
 
-> Il pageKey deve essere una stringa di 40 caratteri esadecimali (SHA1) per rispettare il vincolo della colonna `page_key VARCHAR(40)`.
+> Il pageKey può avere al massimo 40 caratteri (colonna `page_key VARCHAR(40)`).
 
----
+### Funzioni globali, eventi su `document`, rotte JS
 
-## 6. Esempi integrazione con Raccoon Tables
-
-### Inizializzazione base
+#### Inizializzazione base
 
 ```blade
 <meta name="csrf-token" content="{{ csrf_token() }}">
@@ -240,7 +665,7 @@ Oppure con un hash già calcolato:
 
 > `@raccoonLayoutsScripts` deve essere incluso **dopo** l'inizializzazione di Raccoon Tables, perché utilizza le funzioni globali `getLayout()`, `setLayout()` e `resetLayout()` esposte dal plugin.
 
-### Salvataggio programmatico
+#### Salvataggio programmatico
 
 ```javascript
 // Aggiorna il layout correntemente selezionato (sovrascrive layout_data)
@@ -258,7 +683,7 @@ RaccoonLayouts.saveAs('Layout Mensile').then(function(layout) {
 RaccoonLayouts.saveAs('Layout Condiviso', true);
 ```
 
-### Risposta agli eventi
+#### Risposta agli eventi
 
 | Evento | `e.detail` | Quando |
 |--------|-----------|--------|
@@ -288,7 +713,7 @@ document.addEventListener('raccoon-layouts:deleted', function(e) {
 });
 ```
 
-### Override delle routes JS
+#### Override delle routes JS
 
 ```blade
 <script>
@@ -306,173 +731,3 @@ document.addEventListener('raccoon-layouts:deleted', function(e) {
 </script>
 @raccoonLayoutsScripts
 ```
-
----
-
-## 7. Configurazione middleware e autenticazione
-
-Il file `config/raccoon_layouts.php`:
-
-```php
-return [
-    'route_prefix' => 'raccoon-layouts',
-    'middleware' => ['web', 'auth'],
-    'user_model' => App\Models\User::class,
-    'page_key_strategy' => 'url', // 'url' | 'route_name'
-];
-```
-
-### Opzioni comuni
-
-**Proteggere le route con un guard specifico:**
-```php
-'middleware' => ['web', 'auth:sanctum'],
-```
-
-**Aggiungere middleware di policy custom:**
-```php
-'middleware' => ['web', 'auth', 'verified'],
-```
-
-**Cambiare il modello User (es. con multi-tenancy):**
-```php
-'user_model' => App\Models\Admin::class,
-```
-
-**Prefisso route custom:**
-```php
-'route_prefix' => 'api/layouts',
-```
-
----
-
-## 8. API Reference
-
-Tutti gli endpoint usano il prefisso configurato (default: `/raccoon-layouts`). Richiedono autenticazione e CSRF token nell'header `X-CSRF-TOKEN`.
-
----
-
-### GET `/raccoon-layouts/page/{page_key}`
-
-Lista i layout disponibili per la pagina: quelli dell'utente corrente + quelli pubblici di altri utenti.
-
-**Risposta 200:**
-```json
-[
-    {
-        "id": 1,
-        "user_id": 42,
-        "name": "Layout Mensile",
-        "is_public": false,
-        "is_default": true
-    },
-    {
-        "id": 7,
-        "user_id": 15,
-        "name": "Layout Condiviso",
-        "is_public": true,
-        "is_default": false
-    }
-]
-```
-
----
-
-### POST `/raccoon-layouts/store`
-
-Crea un nuovo layout (corrisponde a `saveAs` nel JS).
-
-**Body:**
-```json
-{
-    "name": "Il mio layout",
-    "page_key": "a94a8fe5ccb19ba61c4c0873d391e987982fbbd3",
-    "layout_data": { "columns": [], "sort": null },
-    "is_public": false
-}
-```
-
-**Risposta 201:**
-```json
-{
-    "id": 12,
-    "user_id": 42,
-    "page_key": "a94a8fe5ccb19ba61c4c0873d391e987982fbbd3",
-    "name": "Il mio layout",
-    "layout_data": { "columns": [], "sort": null },
-    "is_public": false,
-    "is_default": false,
-    "created_at": "2024-01-15T10:30:00.000000Z",
-    "updated_at": "2024-01-15T10:30:00.000000Z"
-}
-```
-
----
-
-### PUT `/raccoon-layouts/{id}`
-
-Aggiorna un layout esistente — nome, `layout_data`, visibilità (solo proprietario). Usato sia da "Salva" (aggiorna `layout_data`) che da "Rinomina" (aggiorna `name`).
-
-**Body (tutti i campi opzionali):**
-```json
-{
-    "name": "Nuovo nome",
-    "layout_data": { "columns": [], "sort": "name" },
-    "is_public": true
-}
-```
-
-**Risposta 200:** oggetto layout aggiornato (stesso schema del POST).
-
----
-
-### DELETE `/raccoon-layouts/{id}`
-
-Elimina un layout (solo proprietario).
-
-**Risposta 200:**
-```json
-{
-    "message": "Deleted"
-}
-```
-
----
-
-### POST `/raccoon-layouts/{id}/default`
-
-Imposta il layout come default per l'utente corrente su quella pagina. Rimuove automaticamente il default precedente per la stessa coppia utente+pagina.
-
-**Risposta 200:** oggetto layout con `is_default: true`.
-
----
-
-### POST `/raccoon-layouts/{id}/copy`
-
-Duplica un layout (proprio o pubblico). Il nome della copia usa il prefisso localizzato (es. "Copy of", "Copia di") configurato via `i18n.copyPrefix`. La copia è sempre privata e non-default.
-
-**Risposta 201:**
-```json
-{
-    "id": 13,
-    "user_id": 42,
-    "page_key": "a94a8fe5ccb19ba61c4c0873d391e987982fbbd3",
-    "name": "Copia di Layout Mensile",
-    "layout_data": { "columns": [], "sort": null },
-    "is_public": false,
-    "is_default": false,
-    "created_at": "2024-01-15T10:35:00.000000Z",
-    "updated_at": "2024-01-15T10:35:00.000000Z"
-}
-```
-
----
-
-### Errori comuni
-
-| Codice | Causa |
-|--------|-------|
-| 401 | Utente non autenticato |
-| 403 | Operazione non permessa (es. delete su layout altrui non pubblico) |
-| 404 | Layout non trovato |
-| 422 | Validazione fallita — body della risposta contiene `errors` |
