@@ -27,7 +27,7 @@ php artisan migrate
 
 Il service provider viene registrato con la package auto-discovery.
 
-> Il tag `raccoon-layouts-migrations` pubblica **due** migrazioni: la creazione della tabella (obbligatoria) e gli [indici unici](#migrazione-opzionale-indici-unici) (opzionale). Se non vuoi la seconda, cancella `2024_06_01_000000_add_unique_indexes_to_datagrid_layouts.php` prima di `migrate`.
+> Il tag `raccoon-layouts-migrations` pubblica solo la creazione della tabella, come nella 1.0.x. Gli [indici unici](#migrazione-opzionale-indici-unici) sono opzionali e hanno un tag a parte (`raccoon-layouts-unique-indexes`).
 
 > Le versioni sono pubblicate come tag git. Se Composer non trova una versione stabile, verifica che il pacchetto sia registrato e aggiornato su Packagist (oppure dichiaralo in `repositories` come repository `vcs`).
 
@@ -111,7 +111,7 @@ document.querySelector('#layout-esposizioni')
 |----------|-----------|------------------------------------------|
 | `prompt` | `{ title, label, value }` | stringa, oppure `null` se annullato |
 | `confirm` | `{ title, message, danger }` | booleano |
-| `notify` | `{ type, message }` | nessuno (oggi il pacchetto la chiama solo con `type: 'error'`) |
+| `notify` | `{ type, message, action }` | nessuno (oggi il pacchetto la chiama solo con `type: 'error'`; `action` è la stessa dell'evento `error`, es. `'saveAs'`) |
 
 I default sono `window.prompt/confirm/alert`. Si sostituiscono per tutta la pagina con `configure` (o per istanza con l'opzione `ui`). Esempio con le modali Tabler/Bootstrap (adatta `bootstrap.Modal` a come il tuo bundle espone Bootstrap):
 
@@ -208,7 +208,7 @@ Crea `resources/views/vendor/raccoon-layouts/dropdown.blade.php`. Il JavaScript 
 
 | Hook | Elemento |
 |------|----------|
-| `data-rl="select"` | `<select>` dei layout (riempita da JS) |
+| `data-rl="select"` | `<select>` dei layout (riempita da JS: deve essere una vera `<select>`) |
 | `data-rl="menu-trigger"` | apre/chiude il menu (opzionale) |
 | `data-rl="menu"` | menu gestito dal trigger (inizialmente `hidden`) |
 | `data-rl="item-save"` | Salva |
@@ -225,6 +225,7 @@ Regole per la vista personalizzata:
 - **mantieni in testa la guardia `@if(empty($params['key']))`** della vista originale: i dropdown senza chiave arrivano ancora qui dalle viste compilate dalla 1.0.x;
 - mantieni l'attributo `data-raccoon-layouts-key` (e `data-raccoon-layouts-grid` se usi `grid`);
 - deve contenere almeno un attributo `data-rl=`: senza, viene considerata una copia 1.0.x e ignorata per i dropdown con chiave;
+- le opzioni sono create solo dentro una vera `<select>` con `data-rl="select"`: se al suo posto vuoi un altro componente (lista, combobox senza `<select>` sotto), usa la [modalità solo API](#solo-api-senza-markup);
 - le voci che non ti servono si possono omettere. Quelle non utilizzabili ricevono `aria-disabled="true"`.
 
 Esempio Tabler con il dropdown di Bootstrap: **ometti `data-rl="menu-trigger"`** quando usi `data-bs-toggle` (e non mettere `hidden` sul menu).
@@ -322,7 +323,7 @@ Le istanze `attach` mandano l'header `X-Raccoon-Layouts: 2`, che attiva le regol
 
 `sign` (FilterSign di Raccoon Tables): `=`, `!=`, `==`, `!==`, `>`, `<`, `>=`, `<=`, `a_`, `_a`, `regex`, `empty`, `!empty`, `+`, `-`, `in`, `T`, `F`.
 
-Le chiavi non elencate vengono **scartate**. In caso di 422 `notify` riceve il primo messaggio di validazione.
+`columns`, `sort`, `filters` e `rowGroups` devono essere liste JSON (`[...]`), non oggetti. Le chiavi non elencate vengono **scartate**. In caso di 422 `notify` riceve il primo messaggio di validazione.
 
 ### Chi può pubblicare: `publish_gate`
 
@@ -344,10 +345,10 @@ I layout pubblici sono visibili, applicabili e copiabili da tutti. **Solo il pro
 
 ### Migrazione opzionale: indici unici
 
-Il pacchetto funziona senza. Garantisce anche nel database il nome unico e il predefinito unico per utente e chiave. Per installazioni esistenti:
+Il pacchetto funziona senza. Garantisce anche nel database il nome unico e il predefinito unico per utente e chiave. Ha un tag dedicato, quindi non viene pubblicata dai normali passi di installazione:
 
 ```bash
-php artisan vendor:publish --tag=raccoon-layouts-migrations
+php artisan vendor:publish --tag=raccoon-layouts-unique-indexes
 php artisan migrate
 ```
 
@@ -358,7 +359,7 @@ Fai un backup prima. La migrazione sistema i duplicati esistenti:
 
 Attenzione:
 
-- dopo averla applicata, un salvataggio **legacy (1.0.x)** con un nome già usato fallisce a livello di database (errore 500), perché le richieste legacy non validano l'unicità. Applicala quando tutte le pagine usano `attach`, oppure accetta questo comportamento;
+- dopo averla applicata, anche le pagine **legacy (1.0.x)** non possono più salvare o rinominare un layout con un nome già usato: il server risponde 422 (`errors.name`), che il dropdown legacy mostra nel suo `alert`. La copia legacy resta `Copia di X` e, se quel nome è già usato, diventa `Copia di X (2)`, `Copia di X (3)`, ...;
 - l'indice sul predefinito è creato su MySQL, MariaDB, PostgreSQL e SQLite; sugli altri driver solo quello sul nome;
 - su SQLite il rollback richiede SQLite ≥ 3.35.
 
@@ -368,18 +369,20 @@ Testi inclusi: `en`, `it`, `es`, `fr`, `de`.
 
 - `locale => 'en'` (default): testi inglesi, come nella 1.0.x;
 - `locale => null`: segue `app()->getLocale()` (lingua senza traduzioni: `en`);
-- per modificarli: `php artisan vendor:publish --tag=raccoon-layouts-lang`, che crea `lang/vendor/raccoon-layouts/{lingua}/raccoon-layouts.php`.
+- per modificarli: `php artisan vendor:publish --tag=raccoon-layouts-lang`, che crea `lang/vendor/raccoon-layouts/{lingua}/raccoon-layouts.php`;
+- per aggiungere una lingua crea `lang/vendor/raccoon-layouts/{lingua}/raccoon-layouts.php`: le righe che mancano restano in inglese.
 
 ---
 
 ## Aggiornamento da 1.0.x
 
-Con `composer update` non serve cambiare nulla: rotte, pagine, payload ed eventi legacy restano compatibili, e la migrazione nuova è opzionale.
+Con `composer update` non serve cambiare nulla: rotte, pagine, payload ed eventi legacy restano compatibili. Ripetere i passi di installazione (`vendor:publish --tag=raccoon-layouts-migrations` + `migrate`) non applica la migrazione opzionale, che ha un tag a parte.
 
 - Consigliato: `php artisan view:clear`.
 - Se hai pubblicato le viste con la 1.0.0–1.0.2 (`resources/views/vendor/raccoon-layouts/`):
   - il vecchio `dropdown.blade.php` continua a funzionare per i dropdown **senza chiave**; quelli con chiave usano la vista del pacchetto e viene scritto un warning nel log;
-  - un vecchio `scripts.blade.php` pubblicato **nasconde la nuova API JavaScript**: fanne un backup e cancellalo.
+  - un vecchio `scripts.blade.php` pubblicato **nasconde la nuova API JavaScript**: fanne un backup e cancellalo;
+  - il vecchio `dropdown.blade.php` non ignora gli eventi delle istanze `attach`: su una pagina che usa anche `attach` con `container`, quegli eventi arrivano al dropdown legacy e lo rompono. Prima di mescolare le due API fanne un backup e sostituiscilo (`vendor:publish --tag=raccoon-layouts-views --force`) o cancellalo.
 - `php artisan vendor:publish --tag=raccoon-layouts-views --force` **sovrascrive** la vista personalizzata: fai prima un backup.
 
 ---
@@ -462,7 +465,7 @@ Il nome della copia: con l'header v2 è il prefisso tradotto (`copyPrefix`) più
 
 ## Legacy (deprecated, rimosse in 2.0)
 
-L'API 1.0.x (funzioni globali, dropdown senza `key`, chiave calcolata dall'URL, `LayoutController`) continua a funzionare. Il primo uso dell'API globale scrive un avviso in console. L'istanza legacy carica i layout solo se la pagina ha il dropdown senza chiave, le funzioni globali `getLayout`/`setLayout` o `window.RaccoonLayoutsConfig`.
+L'API 1.0.x (funzioni globali, dropdown senza `key`, chiave calcolata dall'URL, `LayoutController`) continua a funzionare. Il primo uso di un metodo dati dell'API globale (`load`, `save`, `saveAs`, `rename`, `delete`, `setDefault`, `copy`; non `t` né `setLocale`) scrive in console `[raccoon-layouts] The global API is deprecated: use RaccoonLayouts.attach()`. L'istanza legacy carica i layout solo se la pagina ha il dropdown senza chiave, le funzioni globali `getLayout`/`setLayout` o `window.RaccoonLayoutsConfig`.
 
 ### Script nello stack Blade
 
