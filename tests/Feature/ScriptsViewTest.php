@@ -20,7 +20,8 @@ class ScriptsViewTest extends TestCase
     {
         $this->actingAs($this->user());
 
-        return Blade::render($template);
+        // deleteCachedView: a template compiled by an earlier run would keep an outdated directive output.
+        return Blade::render($template, [], true);
     }
 
     /**

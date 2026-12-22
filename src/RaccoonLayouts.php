@@ -5,10 +5,16 @@ namespace Fazzinipierluigi\LaraccoonLayouts;
 use Fazzinipierluigi\LaraccoonLayouts\Http\Controllers\DatagridLayoutController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
 
 class RaccoonLayouts
 {
+    /** @var array<string, bool> Whether the app override of the dropdown view is a legacy one, by path. */
+    private static array $legacyOverride = [];
+
+    private static bool $warnedLegacyOverride = false;
+
     /**
      * Register the package routes, without any middleware, inside the current route group.
      *
@@ -120,5 +126,56 @@ class RaccoonLayouts
     public static function isV2(Request $request): bool
     {
         return $request->header('X-Raccoon-Layouts') === '2';
+    }
+
+    /**
+     * Renders the dropdown directive: without "key" the legacy markup, with "key" the view bound by attach().
+     *
+     * Versions 1.0.0-1.0.2 published every view to resources/views/vendor/raccoon-layouts/. An override of
+     * dropdown.blade.php without data-rl hooks is that legacy markup: it keeps serving keyless dropdowns,
+     * and keyed dropdowns fall back to the package view (with a one-time warning).
+     */
+    public static function renderDropdown(array $params): string
+    {
+        $override = resource_path('views/vendor/raccoon-layouts/dropdown.blade.php');
+        $legacyOverride = self::isLegacyOverride($override);
+
+        if (empty($params['key'])) {
+            return $legacyOverride
+                ? view()->file($override, ['params' => $params])->render()
+                : view('raccoon-layouts::legacy.dropdown', ['params' => $params])->render();
+        }
+
+        if ($legacyOverride) {
+            if (! self::$warnedLegacyOverride) {
+                self::$warnedLegacyOverride = true;
+                Log::warning('[raccoon-layouts] ' . $override . ' is a legacy (1.0.x) copy of the dropdown view, '
+                    . 'without data-rl hooks: keyed dropdowns use the package view. Run '
+                    . '"php artisan vendor:publish --tag=raccoon-layouts-views --force" or delete the file.');
+            }
+
+            return view()->file(__DIR__ . '/../resources/views/dropdown.blade.php', ['params' => $params])->render();
+        }
+
+        return view('raccoon-layouts::dropdown', ['params' => $params])->render();
+    }
+
+    /**
+     * Forgets the cached override check and the warning (tests, long-running workers after a deploy).
+     */
+    public static function flushViewCache(): void
+    {
+        self::$legacyOverride = [];
+        self::$warnedLegacyOverride = false;
+    }
+
+    private static function isLegacyOverride(string $path): bool
+    {
+        if (! array_key_exists($path, self::$legacyOverride)) {
+            self::$legacyOverride[$path] = is_file($path)
+                && ! str_contains((string) file_get_contents($path), 'data-rl=');
+        }
+
+        return self::$legacyOverride[$path];
     }
 }

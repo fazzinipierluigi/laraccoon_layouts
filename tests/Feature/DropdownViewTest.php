@@ -2,18 +2,46 @@
 
 namespace Fazzinipierluigi\LaraccoonLayouts\Tests\Feature;
 
+use Fazzinipierluigi\LaraccoonLayouts\RaccoonLayouts;
 use Fazzinipierluigi\LaraccoonLayouts\RaccoonLayoutsServiceProvider;
 use Fazzinipierluigi\LaraccoonLayouts\Tests\TestCase;
 use Illuminate\Support\Facades\Blade;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\ServiceProvider;
 
 class DropdownViewTest extends TestCase
 {
+    private function overridePath(): string
+    {
+        return resource_path('views/vendor/raccoon-layouts/dropdown.blade.php');
+    }
+
+    /**
+     * An app override of the dropdown view, as published by 1.0.0-1.0.2 (legacy) or by the views tag.
+     */
+    private function writeOverride(string $content): void
+    {
+        @mkdir(dirname($this->overridePath()), 0777, true);
+        file_put_contents($this->overridePath(), $content);
+        RaccoonLayouts::flushViewCache();
+    }
+
+    protected function tearDown(): void
+    {
+        if (isset($this->app) && is_file($this->overridePath())) {
+            @unlink($this->overridePath());
+        }
+        RaccoonLayouts::flushViewCache();
+
+        parent::tearDown();
+    }
+
     private function render(string $template): string
     {
         $this->actingAs($this->user());
 
-        return Blade::render($template);
+        // deleteCachedView: a template compiled by an earlier run would keep an outdated directive output.
+        return Blade::render($template, [], true);
     }
 
     public function test_without_key_renders_legacy_markup(): void
@@ -102,6 +130,50 @@ class DropdownViewTest extends TestCase
         $this->assertStringNotContainsString('legacy', $source);
         $this->assertFileExists($source);
         $this->assertStringEndsWith('views/vendor/raccoon-layouts/dropdown.blade.php', str_replace('\\', '/', $paths[$source]));
+    }
+
+    public function test_keyless_uses_a_legacy_app_override(): void
+    {
+        $this->writeOverride('<div id="raccoon-layouts-select">LEGACY OVERRIDE {{ $params[\'class\'] ?? \'\' }}</div>');
+
+        $html = $this->render("@raccoonLayoutsDropdown(['class' => 'mine'])");
+
+        $this->assertStringContainsString('LEGACY OVERRIDE mine', $html);
+    }
+
+    public function test_keyed_with_legacy_override_renders_package_view_and_warns_once(): void
+    {
+        $this->writeOverride('<div id="raccoon-layouts-select">LEGACY OVERRIDE</div>');
+        Log::spy();
+
+        $html = $this->render("@raccoonLayoutsDropdown(['key' => 'a']) @raccoonLayoutsDropdown(['key' => 'b'])");
+
+        $this->assertStringNotContainsString('LEGACY OVERRIDE', $html);
+        $this->assertStringContainsString('data-raccoon-layouts-key="a"', $html);
+        $this->assertStringContainsString('data-rl="item-toggle-public"', $html);
+        Log::shouldHaveReceived('warning')
+            ->once()
+            ->withArgs(fn ($message) => str_contains($message, 'vendor:publish --tag=raccoon-layouts-views --force'));
+    }
+
+    public function test_keyed_uses_a_data_rl_app_override(): void
+    {
+        $this->writeOverride('<div class="tabler" data-raccoon-layouts-key="{{ $params[\'key\'] }}"><select data-rl="select"></select>TABLER</div>');
+
+        $html = $this->render("@raccoonLayoutsDropdown(['key' => 'k'])");
+
+        $this->assertStringContainsString('TABLER', $html);
+        $this->assertStringContainsString('data-raccoon-layouts-key="k"', $html);
+    }
+
+    public function test_keyless_ignores_a_data_rl_app_override(): void
+    {
+        $this->writeOverride('<div data-rl="select">TABLER</div>');
+
+        $html = $this->render('@raccoonLayoutsDropdown()');
+
+        $this->assertStringNotContainsString('TABLER', $html);
+        $this->assertStringContainsString('id="raccoon-layouts-select"', $html);
     }
 
     /**

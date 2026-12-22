@@ -43,8 +43,8 @@ class RaccoonLayoutsServiceProvider extends ServiceProvider
         Blade::directive('raccoonLayoutsDropdown', function ($expression) {
             $expression = $expression ?: '[]';
 
-            // Without "key": the legacy markup (fixed ids, legacy instance). With "key": the view bound by attach().
-            return "<?php echo (function (array \$params) { return view(empty(\$params['key']) ? 'raccoon-layouts::legacy.dropdown' : 'raccoon-layouts::dropdown', ['params' => \$params])->render(); })({$expression}); ?>";
+            // Legacy markup without "key", the view bound by attach() with "key" (see RaccoonLayouts::renderDropdown).
+            return "<?php echo \\Fazzinipierluigi\\LaraccoonLayouts\\RaccoonLayouts::renderDropdown({$expression}); ?>";
         });
     }
 
