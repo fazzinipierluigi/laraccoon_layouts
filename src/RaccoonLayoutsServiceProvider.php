@@ -55,9 +55,17 @@ class RaccoonLayoutsServiceProvider extends ServiceProvider
                 __DIR__ . '/../config/raccoon_layouts.php' => config_path('raccoon_layouts.php'),
             ], 'raccoon-layouts-config');
 
+            // Same file as 1.0.x: re-running the install steps must not bring anything else.
+            $create = '2024_01_01_000000_create_raccoon_layouts_table.php';
             $this->publishes([
-                __DIR__ . '/../database/migrations/' => database_path('migrations'),
+                __DIR__ . '/../database/migrations/' . $create => database_path('migrations/' . $create),
             ], 'raccoon-layouts-migrations');
+
+            // Opt-in only: it renames duplicate layouts and clears extra defaults.
+            $uniqueIndexes = '2024_06_01_000000_add_unique_indexes_to_datagrid_layouts.php';
+            $this->publishes([
+                __DIR__ . '/../database/migrations/optional/' . $uniqueIndexes => database_path('migrations/' . $uniqueIndexes),
+            ], 'raccoon-layouts-unique-indexes');
 
             $this->publishes([
                 __DIR__ . '/../lang' => lang_path('vendor/raccoon-layouts'),

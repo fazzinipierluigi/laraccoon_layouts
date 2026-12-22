@@ -3,10 +3,12 @@
 namespace Fazzinipierluigi\LaraccoonLayouts\Tests\Feature;
 
 use Fazzinipierluigi\LaraccoonLayouts\Models\DatagridLayout;
+use Fazzinipierluigi\LaraccoonLayouts\RaccoonLayoutsServiceProvider;
 use Fazzinipierluigi\LaraccoonLayouts\Tests\TestCase;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\ServiceProvider;
 
 class UniqueIndexesMigrationTest extends TestCase
 {
@@ -17,6 +19,38 @@ class UniqueIndexesMigrationTest extends TestCase
         parent::setUp();
 
         $this->userId = $this->user()->getAuthIdentifier();
+    }
+
+    /**
+     * Re-running the 1.0.x install steps (vendor:publish --tag=raccoon-layouts-migrations) must not bring the optional migration.
+     */
+    public function test_migrations_tag_publishes_only_the_create_migration(): void
+    {
+        $paths = ServiceProvider::pathsToPublish(RaccoonLayoutsServiceProvider::class, 'raccoon-layouts-migrations');
+
+        $this->assertCount(1, $paths);
+        $source = array_key_first($paths);
+        $this->assertFileExists($source);
+        $this->assertSame('2024_01_01_000000_create_raccoon_layouts_table.php', basename($source));
+        $this->assertSame(
+            str_replace('\\', '/', database_path('migrations/2024_01_01_000000_create_raccoon_layouts_table.php')),
+            str_replace('\\', '/', $paths[$source])
+        );
+    }
+
+    public function test_unique_indexes_tag_publishes_only_the_optional_migration(): void
+    {
+        $paths = ServiceProvider::pathsToPublish(RaccoonLayoutsServiceProvider::class, 'raccoon-layouts-unique-indexes');
+
+        $this->assertCount(1, $paths);
+        $source = array_key_first($paths);
+        $this->assertFileExists($source);
+        $this->assertSame('2024_06_01_000000_add_unique_indexes_to_datagrid_layouts.php', basename($source));
+        $this->assertStringContainsString('/database/migrations/optional/', str_replace('\\', '/', $source));
+        $this->assertSame(
+            str_replace('\\', '/', database_path('migrations/2024_06_01_000000_add_unique_indexes_to_datagrid_layouts.php')),
+            str_replace('\\', '/', $paths[$source])
+        );
     }
 
     public function test_migration_dedups_and_adds_indexes(): void
@@ -119,7 +153,7 @@ class UniqueIndexesMigrationTest extends TestCase
 
     private function migration(): object
     {
-        return require __DIR__ . '/../../database/migrations/2024_06_01_000000_add_unique_indexes_to_datagrid_layouts.php';
+        return require __DIR__ . '/../../database/migrations/optional/2024_06_01_000000_add_unique_indexes_to_datagrid_layouts.php';
     }
 
     private function insert(string $name, array $attributes = []): int
