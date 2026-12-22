@@ -297,7 +297,7 @@ const tests = {
         });
         const rl = b.run();
         const notified = [];
-        rl.configure({ ui: { notify: (o) => notified.push(['global', o.type, o.message]) } });
+        rl.configure({ ui: { notify: (o) => notified.push(['global', o.type, o.message, o.action]) } });
         const inst = rl.attach(grid(), { key: 'k' });
         const errors = [];
         inst.on('error', (d) => errors.push(d.data.message));
@@ -307,9 +307,9 @@ const tests = {
         await assert.rejects(inst.copy(1), /Operation not allowed/);
         await assert.rejects(inst.copy(2), /Error copying: Server Error/);
         assert.deepEqual(notified, [
-            ['global', 'error', 'The name has already been taken.'],
-            ['global', 'error', 'Operation not allowed'],
-            ['global', 'error', 'Error copying: Server Error'],
+            ['global', 'error', 'The name has already been taken.', 'saveAs'],
+            ['global', 'error', 'Operation not allowed', 'copy'],
+            ['global', 'error', 'Error copying: Server Error', 'copy'],
         ]);
         assert.equal(errors.length, 3);
     },
@@ -442,6 +442,9 @@ const tests = {
         assert.equal(b.docEvents[0].type, 'raccoon-layouts:loaded');
         assert.deepEqual(b.docEvents[0].detail, []);
         assert.equal(b.warnings.length, 0, '_init does not warn');
+        // The package's own legacy dropdown calls t() on every page: only data methods warn.
+        rl.t('save');
+        assert.equal(b.warnings.length, 0, 't() does not warn');
 
         const layout = await rl.saveAs('L');
         const call = b.calls[1];
@@ -453,8 +456,7 @@ const tests = {
         assert.deepEqual(b.docEvents[1].detail, layout);
         assert.equal(rl._layouts.length, 1);
 
-        rl.t('save');
-        assert.deepEqual(b.warnings, ['[raccoon-layouts] API globale deprecata: usare RaccoonLayouts.attach()']);
+        assert.deepEqual(b.warnings, ['[raccoon-layouts] The global API is deprecated: use RaccoonLayouts.attach()']);
     },
 
     async 'legacy: _init with the legacy select markup'() {

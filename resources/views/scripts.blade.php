@@ -222,7 +222,7 @@
         error.cause = err;
 
         if (!this._detached) {
-            this._ui('notify', { type: 'error', message: message })['catch'](noop);
+            this._ui('notify', { type: 'error', message: message, action: action })['catch'](noop);
         }
         this._emit('error', { action: action, message: message, error: err });
 
@@ -442,7 +442,7 @@
         if (warned) return;
         warned = true;
         if (window.console && console.warn) {
-            console.warn('[raccoon-layouts] API globale deprecata: usare RaccoonLayouts.attach()');
+            console.warn('[raccoon-layouts] The global API is deprecated: use RaccoonLayouts.attach()');
         }
     }
 
@@ -472,15 +472,14 @@
         _i18n:               Object.assign({}, ALL_MESSAGES, _config.i18n || {}),
         _serverDefaultLayout: SERVER_DEFAULT_LAYOUT,
 
+        // t() and setLocale() do not warn: the package's own legacy dropdown calls t() on every page.
         t: function (key) {
-            deprecated();
             var locale = this._locale;
             var dict = this._i18n[locale] || this._i18n['en'] || {};
             return Object.prototype.hasOwnProperty.call(dict, key) ? dict[key] : key;
         },
 
         setLocale: function (locale) {
-            deprecated();
             this._locale = locale;
             this._dispatchEvent('raccoon-layouts:locale-changed', { locale: locale });
         },
