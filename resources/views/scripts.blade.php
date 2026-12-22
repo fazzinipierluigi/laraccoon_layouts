@@ -146,16 +146,19 @@
         return this;
     };
 
+    // Stops the instance: in-flight requests no longer touch the grid, emit events or notify.
     Instance.prototype.detach = function () {
+        this._detached = true;
         this._teardown.splice(0).forEach(function (fn) {
             try { fn(); } catch (e) { console.error(e); }
         });
         this._listeners = {};
-        this._detached = true;
+        this.container = null;
     };
 
     // Callbacks registered with on(), then a bubbling CustomEvent on the container: never on document.
     Instance.prototype._emit = function (name, data) {
+        if (this._detached) return;
         var detail = { instance: this, key: this.key, data: data };
         (this._listeners[name] || []).slice().forEach(function (fn) {
             try { fn(detail); } catch (e) { console.error(e); }
@@ -218,7 +221,9 @@
         error.body = err && err.body;
         error.cause = err;
 
-        this._ui('notify', { type: 'error', message: message })['catch'](noop);
+        if (!this._detached) {
+            this._ui('notify', { type: 'error', message: message })['catch'](noop);
+        }
         this._emit('error', { action: action, message: message, error: err });
 
         return Promise.reject(error);
@@ -227,6 +232,7 @@
     Instance.prototype.refresh = function () {
         var self = this;
         return apiRequest('GET', this._url('index')).then(function (res) {
+            if (self._detached) return self.layouts;
             self.layouts = (res && Array.isArray(res.data)) ? res.data : [];
             self.canPublish = !!(res && res.meta && res.meta.can_publish);
             if (self.selectedId !== null && !self._find(self.selectedId)) {
@@ -250,7 +256,7 @@
 
     Instance.prototype.load = function (id) {
         var layout = this._find(id);
-        if (!layout || !layout.layout_data) {
+        if (this._detached || !layout || !layout.layout_data) {
             return this._fail(null, 'errLoad', 'load');
         }
         try {

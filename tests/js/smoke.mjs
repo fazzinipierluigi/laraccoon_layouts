@@ -13,7 +13,10 @@ class FakeElement {
         this.events = [];
     }
     dispatchEvent(event) {
+        if (event.target === undefined) event.target = this;
         this.events.push(event);
+        // Bubbling up to the fake document, as in a real browser (target stays this element).
+        if (event.bubbles && this.ownerDocument) this.ownerDocument._deliver(event);
         return true;
     }
 }
@@ -25,7 +28,9 @@ function browser({ globals = {}, responses = {}, elements = {} } = {}) {
     const calls = [];
     const warnings = [];
     const docListeners = {};
-    const docEvents = [];
+    const docEvents = [];      // dispatched with target === document
+    const docObserved = [];    // every event reaching document listeners (direct or bubbled)
+    const pending = [];        // resolvers of responses declared as 'pending'
 
     const document = {
         querySelector(selector) {
@@ -39,31 +44,45 @@ function browser({ globals = {}, responses = {}, elements = {} } = {}) {
             (docListeners[type] = docListeners[type] || []).push(fn);
         },
         dispatchEvent(event) {
+            if (event.target === undefined) event.target = document;
             docEvents.push(event);
-            (docListeners[event.type] || []).forEach((fn) => fn(event));
+            document._deliver(event);
             return true;
         },
+        _deliver(event) {
+            docObserved.push(event);
+            (docListeners[event.type] || []).forEach((fn) => fn(event));
+        },
     };
+    Object.values(elements).forEach((el) => { el.ownerDocument = document; });
 
     class CustomEvent {
         constructor(type, init = {}) {
             this.type = type;
             this.detail = init.detail;
             this.bubbles = !!init.bubbles;
+            this.target = undefined;
         }
     }
 
     function fetch(url, opts = {}) {
         const method = opts.method || 'GET';
         calls.push({ url, method, headers: opts.headers || {}, body: opts.body ? JSON.parse(opts.body) : undefined, opts });
-        const [status, body] = responses[method + ' ' + url] || [200, []];
-        const text = JSON.stringify(body);
-        return Promise.resolve({
-            ok: status >= 200 && status < 300,
-            status,
-            json: () => Promise.resolve(JSON.parse(text)),
-            text: () => Promise.resolve(text),
-        });
+        const response = ([status, body]) => {
+            const text = JSON.stringify(body);
+            return {
+                ok: status >= 200 && status < 300,
+                status,
+                json: () => Promise.resolve(JSON.parse(text)),
+                text: () => Promise.resolve(text),
+            };
+        };
+        const declared = responses[method + ' ' + url];
+        if (declared === 'pending') {
+            // Resolved later by the test: pending.shift()([status, body]).
+            return new Promise((resolve) => pending.push((r) => resolve(response(r))));
+        }
+        return Promise.resolve(response(declared || [200, []]));
     }
 
     const sandbox = {
@@ -91,6 +110,8 @@ function browser({ globals = {}, responses = {}, elements = {} } = {}) {
         calls,
         warnings,
         docEvents,
+        docObserved,
+        pending,
         run() {
             vm.runInContext(source, sandbox);
             return sandbox.RaccoonLayouts;
@@ -222,7 +243,11 @@ const tests = {
         assert.ok(container.events.every((e) => e.bubbles));
         assert.equal(container.events[1].detail.instance, inst);
         assert.equal(container.events[1].detail.key, 'k');
-        assert.equal(b.docEvents.length, 0, 'instance events must not reach document');
+        // Instance events bubble to document with the container as target, never dispatched on document.
+        assert.equal(b.docEvents.length, 0, 'no instance event dispatched with target === document');
+        assert.deepEqual(b.docObserved.map((e) => e.type), names);
+        assert.ok(b.docObserved.every((e) => e.target === container && e.target !== b.window.document));
+        assert.ok(b.docObserved.every((e) => e.detail.instance === inst));
     },
 
     async 'update actions hit the right URLs'() {
@@ -324,6 +349,45 @@ const tests = {
         await flush();
         assert.equal(torn, 1);
         assert.equal(loaded, 0);
+    },
+
+    async 'detach while the index fetch is pending: no setLayout, no event, no notify'() {
+        const container = new FakeElement('d');
+        const b = browser({ elements: { '#d': container }, responses: { 'GET /raccoon-layouts/page/k': 'pending' } });
+        const rl = b.run();
+        const notified = [];
+        rl.configure({ ui: { notify: (o) => notified.push(o) } });
+        const g = grid();
+        const inst = rl.attach(g, { key: 'k', container: '#d' });
+        const events = [];
+        ['loaded', 'selected', 'error'].forEach((n) => inst.on(n, () => events.push(n)));
+        await flush();
+        assert.equal(b.pending.length, 1);
+        inst.detach();
+        assert.equal(inst.container, null);
+
+        const data = [{ id: 3, name: 'C', layout_data: { columns: [] }, is_default: true, is_owner: true }];
+        b.pending.shift()([200, { data, meta: { can_publish: true } }]);
+        await flush();
+        await flush();
+        assert.equal(g.applied.length, 0, 'no setLayout on a detached instance');
+        assert.deepEqual(events, []);
+        assert.equal(container.events.length, 0);
+        assert.equal(b.docObserved.length, 0);
+        assert.equal(notified.length, 0);
+
+        // Failures after detach do not notify either.
+        const b2 = browser({ responses: { 'GET /raccoon-layouts/page/k': 'pending' } });
+        const rl2 = b2.run();
+        const notified2 = [];
+        rl2.configure({ ui: { notify: (o) => notified2.push(o) } });
+        const inst2 = rl2.attach(grid(), { key: 'k' });
+        await flush();
+        inst2.detach();
+        b2.pending.shift()([500, { message: 'boom' }]);
+        await flush();
+        await flush();
+        assert.equal(notified2.length, 0);
     },
 
     async 'bindView hook is called with the container'() {
