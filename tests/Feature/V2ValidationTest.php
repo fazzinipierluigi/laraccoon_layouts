@@ -4,6 +4,7 @@ namespace Fazzinipierluigi\LaraccoonLayouts\Tests\Feature;
 
 use Fazzinipierluigi\LaraccoonLayouts\Models\DatagridLayout;
 use Fazzinipierluigi\LaraccoonLayouts\Tests\TestCase;
+use Fazzinipierluigi\LaraccoonLayouts\Validation\LayoutDataRules;
 use Illuminate\Testing\TestResponse;
 
 class V2ValidationTest extends TestCase
@@ -111,9 +112,39 @@ class V2ValidationTest extends TestCase
         $this->store()->assertCreated();
     }
 
+    /**
+     * Before Laravel 10, Rule::unique()->where() read string values "NULL", "NOT_NULL" and "!x" as operators.
+     */
+    public function test_name_unique_with_operator_like_key(): void
+    {
+        $this->store(['page_key' => 'NULL'])->assertCreated();
+        $this->store(['page_key' => 'NULL'])->assertStatus(422)->assertJsonValidationErrors('name');
+        $this->store(['page_key' => 'NOT_NULL'])->assertCreated();
+    }
+
+    public function test_lists_must_be_lists(): void
+    {
+        $this->store(['layout_data' => ['columns' => ['x' => ['id' => 'a']]]])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('layout_data.columns');
+
+        foreach (['sort' => ['columnId' => 'a', 'dir' => 'ASC'], 'filters' => ['columnId' => 'a', 'sign' => '='], 'rowGroups' => 'a'] as $key => $item) {
+            $this->store(['layout_data' => self::LAYOUT + [$key => ['x' => $item]]])
+                ->assertStatus(422)
+                ->assertJsonValidationErrors("layout_data.{$key}");
+        }
+
+        $this->assertSame(0, DatagridLayout::count());
+    }
+
     public function test_key_regex(): void
     {
         $this->store(['page_key' => 'a b'])->assertStatus(422)->assertJsonValidationErrors('page_key');
+        // Not through the store body: the TrimStrings middleware would drop the newline.
+        $this->assertDoesNotMatchRegularExpression(LayoutDataRules::KEY_REGEX, "k\n");
+        $this->getJson('/raccoon-layouts/page/k%0A', $this->v2())
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('page_key');
         $this->store(['page_key' => 'clienti.esposizioni'])->assertCreated();
 
         $this->getJson('/raccoon-layouts/page/a%20b', $this->v2())

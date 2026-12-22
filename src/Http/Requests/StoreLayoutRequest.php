@@ -25,7 +25,8 @@ class StoreLayoutRequest extends FormRequest
             ];
         }
 
-        $pageKey = $this->input('page_key');
+        $pageKey = is_string($this->input('page_key')) ? $this->input('page_key') : '';
+        $userId = auth()->id();
 
         $rules = LayoutDataRules::rules();
         $rules['layout_data'] = array_merge(['required', 'array'], $rules['layout_data']);
@@ -33,9 +34,10 @@ class StoreLayoutRequest extends FormRequest
         return array_merge($rules, [
             'name' => [
                 'bail', 'required', 'string', 'max:255',
+                // Closures: a string value such as "NULL" or "!x" would be read as an operator by older Laravel versions.
                 Rule::unique('datagrid_layouts', 'name')
-                    ->where('user_id', auth()->id())
-                    ->where('page_key', is_string($pageKey) ? $pageKey : ''),
+                    ->where(fn ($q) => $q->where('user_id', $userId))
+                    ->where(fn ($q) => $q->where('page_key', $pageKey)),
             ],
             'page_key' => ['bail', 'required', 'string', 'regex:' . LayoutDataRules::KEY_REGEX],
             'is_public' => ['boolean'],

@@ -10,7 +10,8 @@ use Illuminate\Validation\Rule;
  */
 class LayoutDataRules
 {
-    public const KEY_REGEX = '/^[A-Za-z0-9._:-]{1,40}$/';
+    // D: "$" must not match before a trailing newline.
+    public const KEY_REGEX = '/^[A-Za-z0-9._:-]{1,40}$/D';
 
     private const SIGNS = [
         '=', '!=', '==', '!==', '>', '<', '>=', '<=', 'a_', '_a',
@@ -42,19 +43,19 @@ class LayoutDataRules
                 },
             ],
 
-            "{$prefix}.columns" => ['required', 'array', 'max:500'],
+            "{$prefix}.columns" => ['required', 'array', self::listRule(), 'max:500'],
             "{$prefix}.columns.*" => ['array'],
             "{$prefix}.columns.*.id" => ['required', 'string', 'max:191'],
             "{$prefix}.columns.*.hidden" => ['boolean'],
             "{$prefix}.columns.*.width" => ['numeric', 'between:0,10000'],
             "{$prefix}.columns.*.pinned" => ['nullable', Rule::in(['left', 'right'])],
 
-            "{$prefix}.sort" => ['nullable', 'array', 'max:50'],
+            "{$prefix}.sort" => ['nullable', 'array', self::listRule(), 'max:50'],
             "{$prefix}.sort.*" => ['array'],
             "{$prefix}.sort.*.columnId" => ['required', 'string'],
             "{$prefix}.sort.*.dir" => ['required', Rule::in(['ASC', 'DESC'])],
 
-            "{$prefix}.filters" => ['nullable', 'array', 'max:100'],
+            "{$prefix}.filters" => ['nullable', 'array', self::listRule(), 'max:100'],
             "{$prefix}.filters.*" => ['array'],
             "{$prefix}.filters.*.columnId" => ['required', 'string'],
             "{$prefix}.filters.*.sign" => ['required', Rule::in(self::SIGNS)],
@@ -63,9 +64,21 @@ class LayoutDataRules
             "{$prefix}.pagination.page" => ['integer', 'min:1'],
             "{$prefix}.pagination.pageSize" => ['integer', 'between:1,10000'],
 
-            "{$prefix}.rowGroups" => ['nullable', 'array', 'max:50'],
+            "{$prefix}.rowGroups" => ['nullable', 'array', self::listRule(), 'max:50'],
             "{$prefix}.rowGroups.*" => ['string'],
         ];
+    }
+
+    /**
+     * "array" also accepts JSON objects: these must be JSON arrays (array_is_list() needs PHP 8.1).
+     */
+    private static function listRule(): Closure
+    {
+        return function (string $attribute, $value, Closure $fail) {
+            if (is_array($value) && array_values($value) !== $value) {
+                $fail("The {$attribute} field must be a list.");
+            }
+        };
     }
 
     /**

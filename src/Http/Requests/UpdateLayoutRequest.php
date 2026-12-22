@@ -58,9 +58,10 @@ class UpdateLayoutRequest extends FormRequest
         return array_merge($rules, [
             'name' => [
                 'bail', 'sometimes', 'required', 'string', 'max:255',
+                // Closures: a string value such as "NULL" or "!x" would be read as an operator by older Laravel versions.
                 Rule::unique('datagrid_layouts', 'name')
-                    ->where('user_id', auth()->id())
-                    ->where('page_key', $layout->page_key)
+                    ->where(fn ($q) => $q->where('user_id', $layout->user_id))
+                    ->where(fn ($q) => $q->where('page_key', $layout->page_key))
                     ->ignore($layout->id),
             ],
             'is_public' => ['sometimes', 'boolean'],

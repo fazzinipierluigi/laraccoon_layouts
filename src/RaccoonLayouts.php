@@ -76,13 +76,16 @@ class RaccoonLayouts
     }
 
     /**
-     * The package texts for the given locale (default: the configured one).
+     * The package texts for the given locale (default: the configured one), English for the missing lines.
      *
      * @return array<string, string>
      */
     public static function messages(?string $locale = null): array
     {
-        return self::lines($locale ?? self::locale()) ?? self::lines('en');
+        $en = self::lines('en') ?? [];
+
+        // Apps may provide a locale (lang/vendor/raccoon-layouts) with only some of the lines.
+        return array_replace($en, self::lines($locale ?? self::locale()) ?? []);
     }
 
     /**
