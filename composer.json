@@ -16,10 +16,22 @@
         "illuminate/routing": "^9.0|^10.0|^11.0|^12.0|^13.0",
         "illuminate/http": "^9.0|^10.0|^11.0|^12.0|^13.0"
     },
+    "require-dev": {
+        "orchestra/testbench": "^7.0|^8.0|^9.0|^10.0|^11.0",
+        "phpunit/phpunit": "^9.5|^10.0|^11.0|^12.0"
+    },
     "autoload": {
         "psr-4": {
             "Fazzinipierluigi\\LaraccoonLayouts\\": "src/"
         }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Fazzinipierluigi\\LaraccoonLayouts\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": "php -d extension=pdo_sqlite vendor/bin/phpunit"
     },
     "extra": {
         "laravel": {
