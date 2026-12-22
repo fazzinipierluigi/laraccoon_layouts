@@ -630,6 +630,149 @@
         return instance;
     };
 
+    // ── View binding (data-rl hooks) ─────────────────────────────────────────
+    // Works only through [data-rl="…"] inside the container: any markup with the same hooks is bound.
+
+    var OWNER_ITEMS = ['item-save', 'item-rename', 'item-set-default', 'item-toggle-public', 'item-delete'];
+    var VIEW_EVENTS = ['loaded', 'selected', 'saved', 'saved-as', 'renamed', 'copied', 'default-set', 'visibility-changed', 'deleted'];
+
+    api._bindView = function (instance, el) {
+        function hook(name) { return el.querySelector('[data-rl="' + name + '"]'); }
+        function listen(target, type, fn) {
+            target.addEventListener(type, fn);
+            instance._teardown.push(function () { target.removeEventListener(type, fn); });
+        }
+        function selected() {
+            return instance.selectedId === null ? null : instance._find(instance.selectedId);
+        }
+
+        var select = hook('select');
+        var trigger = hook('menu-trigger');
+        var menu = hook('menu');
+
+        function renderSelect() {
+            if (!select || String(select.tagName).toUpperCase() !== 'SELECT') return;
+            while (select.options.length) select.remove(0);
+            var placeholder = document.createElement('option');
+            placeholder.value = '';
+            placeholder.textContent = instance.t('placeholder');
+            placeholder.className = 'raccoon-layouts__option raccoon-layouts__option--placeholder';
+            select.appendChild(placeholder);
+            instance.layouts.forEach(function (layout) {
+                var opt = document.createElement('option');
+                opt.value = String(layout.id);
+                opt.textContent = layout.name;
+                opt.className = 'raccoon-layouts__option';
+                opt.setAttribute('data-is-public', layout.is_public ? '1' : '0');
+                opt.setAttribute('data-is-default', layout.is_default ? '1' : '0');
+                select.appendChild(opt);
+            });
+            select.value = instance.selectedId === null ? '' : String(instance.selectedId);
+        }
+
+        function renderItems() {
+            var layout = selected();
+            var owner = !!(layout && layout.is_owner);
+            OWNER_ITEMS.forEach(function (name) {
+                var item = hook(name);
+                if (item) item.setAttribute('aria-disabled', owner ? 'false' : 'true');
+            });
+            var copy = hook('item-copy');
+            if (copy) copy.setAttribute('aria-disabled', layout ? 'false' : 'true');
+
+            var toggle = hook('item-toggle-public');
+            if (toggle) {
+                var isPublic = !!(layout && layout.is_public);
+                var label = toggle.querySelector('[data-rl-label]') || toggle;
+                label.textContent = instance.t(isPublic ? 'makePrivate' : 'makePublic');
+                toggle.hidden = !instance.canPublish && !isPublic;
+            }
+        }
+
+        function render() {
+            renderSelect();
+            renderItems();
+        }
+
+        VIEW_EVENTS.forEach(function (name) { instance.on(name, render); });
+
+        if (select) {
+            listen(select, 'change', function () {
+                var id = select.value;
+                (id ? instance.load(id) : instance.reset())['catch'](noop);
+            });
+        }
+
+        // Menu: only with a trigger hook (a Tabler view with data-bs-toggle leaves it to Bootstrap).
+        function closeMenu() {
+            if (!trigger || !menu) return;
+            menu.hidden = true;
+            trigger.setAttribute('aria-expanded', 'false');
+        }
+        if (trigger && menu) {
+            closeMenu();
+            listen(trigger, 'click', function () {
+                menu.hidden = !menu.hidden;
+                trigger.setAttribute('aria-expanded', menu.hidden ? 'false' : 'true');
+            });
+            // No stopPropagation on the trigger: a click in another dropdown closes this menu.
+            listen(document, 'click', function (e) {
+                if (!el.contains(e.target)) closeMenu();
+            });
+            listen(document, 'keydown', function (e) {
+                if (e.key === 'Escape') closeMenu();
+            });
+        }
+
+        function onItem(name, action, needsSelection) {
+            var item = hook(name);
+            if (!item) return;
+            listen(item, 'click', function (e) {
+                if (e && e.preventDefault) e.preventDefault();
+                if (item.getAttribute('aria-disabled') === 'true') return;
+                var id = instance.selectedId;
+                if (needsSelection && id === null) return;
+                closeMenu();
+                var result = action(id);
+                if (result && typeof result['catch'] === 'function') result['catch'](noop);
+            });
+        }
+
+        onItem('item-save', function (id) { return instance.save(id); }, true);
+        onItem('item-save-as', function () { return instance.promptSaveAs(); }, false);
+        onItem('item-rename', function (id) { return instance.promptRename(id); }, true);
+        onItem('item-copy', function (id) { return instance.copy(id); }, true);
+        onItem('item-set-default', function (id) { return instance.setDefault(id); }, true);
+        onItem('item-toggle-public', function (id) { return instance.togglePublic(id); }, true);
+        onItem('item-delete', function (id) { return instance.confirmDelete(id); }, true);
+
+        // Marks the container as attached (auto-attach skips it).
+        el.__raccoonLayouts = instance;
+        instance._teardown.push(function () {
+            if (el.__raccoonLayouts === instance) delete el.__raccoonLayouts;
+        });
+
+        render();
+    };
+
+    // Dropdowns with data-raccoon-layouts-grid: attach(window[grid], { key, container }).
+    function autoAttach() {
+        Array.prototype.forEach.call(document.querySelectorAll('[data-raccoon-layouts-grid]'), function (el) {
+            if (el.__raccoonLayouts) return;
+            var name = el.getAttribute('data-raccoon-layouts-grid');
+            var grid = window[name];
+            if (!grid) {
+                console.warn('[raccoon-layouts] grid "' + name + '" not found on window: attach() skipped');
+                return;
+            }
+            try {
+                api.attach(grid, { key: el.getAttribute('data-raccoon-layouts-key'), container: el });
+            } catch (e) {
+                console.error(e);
+            }
+        });
+    }
+
     window.RaccoonLayouts = api;
 
     // The legacy instance fetches only on pages that use it: legacy markup or global grid functions.
@@ -641,5 +784,11 @@
             window.RaccoonLayouts._init();
         }
     });
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', autoAttach);
+    } else {
+        autoAttach();
+    }
 })();
 </script>

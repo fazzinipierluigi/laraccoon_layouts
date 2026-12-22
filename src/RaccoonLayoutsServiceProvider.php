@@ -42,7 +42,9 @@ class RaccoonLayoutsServiceProvider extends ServiceProvider
 
         Blade::directive('raccoonLayoutsDropdown', function ($expression) {
             $expression = $expression ?: '[]';
-            return "<?php echo view('raccoon-layouts::dropdown', ['params' => {$expression}])->render(); ?>";
+
+            // Without "key": the legacy markup (fixed ids, legacy instance). With "key": the view bound by attach().
+            return "<?php echo (function (array \$params) { return view(empty(\$params['key']) ? 'raccoon-layouts::legacy.dropdown' : 'raccoon-layouts::dropdown', ['params' => \$params])->render(); })({$expression}); ?>";
         });
     }
 
@@ -60,6 +62,11 @@ class RaccoonLayoutsServiceProvider extends ServiceProvider
             $this->publishes([
                 __DIR__ . '/../lang' => lang_path('vendor/raccoon-layouts'),
             ], 'raccoon-layouts-lang');
+
+            // Only the new view: the legacy markup is not published.
+            $this->publishes([
+                __DIR__ . '/../resources/views/dropdown.blade.php' => resource_path('views/vendor/raccoon-layouts/dropdown.blade.php'),
+            ], 'raccoon-layouts-views');
         }
     }
 }

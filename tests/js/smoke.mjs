@@ -12,6 +12,10 @@ class FakeElement {
         this.id = id;
         this.events = [];
     }
+    // No data-rl hooks inside: the view binding finds nothing to bind.
+    querySelector() { return null; }
+    addEventListener() {}
+    removeEventListener() {}
     dispatchEvent(event) {
         if (event.target === undefined) event.target = this;
         this.events.push(event);
@@ -33,6 +37,8 @@ function browser({ globals = {}, responses = {}, elements = {} } = {}) {
     const pending = [];        // resolvers of responses declared as 'pending'
 
     const document = {
+        readyState: 'loading',
+        querySelectorAll() { return []; },
         querySelector(selector) {
             if (selector === 'meta[name="csrf-token"]') return { content: 'csrf-tok' };
             return elements[selector] || null;

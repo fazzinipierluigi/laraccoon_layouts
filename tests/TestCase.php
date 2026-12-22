@@ -51,4 +51,37 @@ abstract class TestCase extends Orchestra
     {
         return ['X-Raccoon-Layouts' => '2', 'Accept' => 'application/json'];
     }
+
+    /**
+     * Runs a node script of tests/js with one temporary file per content as arguments;
+     * returns [exit code, output]. Skips the test when node is not available.
+     */
+    protected function runNode(string $script, string ...$contents): array
+    {
+        $node = (new \Symfony\Component\Process\ExecutableFinder())->find('node');
+        if ($node === null) {
+            $this->markTestSkipped('node is not available');
+        }
+
+        $files = [];
+        foreach ($contents as $content) {
+            $file = tempnam(sys_get_temp_dir(), 'rl') . '.js';
+            file_put_contents($file, $content);
+            $files[] = $file;
+        }
+
+        try {
+            $command = escapeshellarg($node) . ' ' . escapeshellarg(__DIR__ . '/js/' . $script);
+            foreach ($files as $file) {
+                $command .= ' ' . escapeshellarg($file);
+            }
+            exec($command . ' 2>&1', $output, $code);
+        } finally {
+            foreach ($files as $file) {
+                @unlink($file);
+            }
+        }
+
+        return [$code, implode("\n", $output)];
+    }
 }

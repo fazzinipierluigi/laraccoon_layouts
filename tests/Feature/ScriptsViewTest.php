@@ -33,38 +33,6 @@ class ScriptsViewTest extends TestCase
         return implode("\n;\n", $matches[1]);
     }
 
-    private function node(): ?string
-    {
-        $finder = new \Symfony\Component\Process\ExecutableFinder();
-
-        return $finder->find('node');
-    }
-
-    /**
-     * Runs a node script of tests/js on the rendered JavaScript; returns [exit code, output].
-     */
-    private function runNode(string $script, string $js): array
-    {
-        $node = $this->node();
-        if ($node === null) {
-            $this->markTestSkipped('node is not available');
-        }
-
-        $file = tempnam(sys_get_temp_dir(), 'rl') . '.js';
-        file_put_contents($file, $js);
-
-        try {
-            $command = escapeshellarg($node) . ' '
-                . escapeshellarg(__DIR__ . '/../js/' . $script) . ' '
-                . escapeshellarg($file) . ' 2>&1';
-            exec($command, $output, $code);
-        } finally {
-            @unlink($file);
-        }
-
-        return [$code, implode("\n", $output)];
-    }
-
     public function test_script_contains_guard_and_endpoints(): void
     {
         $html = $this->render();
